@@ -2,6 +2,20 @@
 
 The root is a topic directory with no feed requests. /ai has the AI features below. /health lists 50 recent ClinicalTrials.gov updates and /robotics lists 50 recent arXiv cs.RO submissions, including cross-listed work. Each has its own filters, saved IDs and exports. GET /api/catalog also supports source=health and source=robotics. The scheduled refresh covers all four catalogs. The public views cover recent samples only.
 
+## Route map
+
+| Route | Scope | Source or behavior |
+| --- | --- | --- |
+| / | Section directory and search form | No API requests |
+| /search?q=robot | All bundled catalogs | Keyword matching across public records |
+| /ai | Models, pricing, publishers, comparisons and history | Hugging Face and OpenRouter |
+| /health | Registry updates by status, condition and country | ClinicalTrials.gov v2 |
+| /robotics | Papers by author and primary subject | arXiv Atom feed for cs.RO |
+| /saved | Device-local records | Existing watchlist IDs imported on first save |
+| /sources | Source definitions and coverage | Static guidance |
+
+A record has a stable URL with its source and ID. Its availability depends on the current source window or a local saved copy. Old hash links are mapped in public/routes.js. HTTP GET on a section loads a small static page, then the browser loads that section’s snapshot and validates the current feed. Upstream data is untrusted. Links use fixed source hosts or reviewed historical references. Avoid sensitive queries as search terms appear in URLs.
+
 ## AI section
 
 A public AI model index with separate Hugging Face download rankings, OpenRouter pricing, publisher pages, comparisons, a device-local watchlist, and a curated history. The two sources overlap. Their counts are independent.
@@ -29,4 +43,4 @@ GET /api/catalog?source=hub or source=api returns a retrieval time in UTC and no
 - https://openrouter.ai/api/v1/models
 - Individual references in public/history.json
 
-Download volume is a rolling count, not unique users. Prompt and completion pricing in USD per million tokens excludes extra request or modality fees. Negative or missing prices display as unknown. Catalog IDs and timestamps come from the source and do not prove original model release dates. The browser stores starred IDs only. Archive and search operate on the visible catalog dataset. This design is bounded by response size and client memory. Daily Git snapshots permit recovery but are not a full price-history API.
+Download volume is a rolling count, not unique users. Prompt and completion pricing in USD per million tokens excludes extra request or modality fees. Negative or missing prices display as unknown. Catalog IDs and timestamps come from the source and do not prove original model release dates. The browser stores saved records locally, including source IDs. Cross-topic search uses the bundled snapshot. Section views revalidate against the API. Archive and search operate on the visible catalog dataset. This design is bounded by response size and client memory. Daily Git snapshots permit recovery but are not a full price-history API.

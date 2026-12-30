@@ -1,2 +1,134 @@
-<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RedBrowser</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="/sections.css"></head>
-<body><header><div class="wrap top"><a class="brand" href="/"><svg width="32" height="32" viewBox="0 0 32 32" fill="#e43143"><path d="M1 29 10 3H23Q33 4 30 14Q28 19 22 20L28 29H19L12 16H20Q23 16 23 12Q23 10 20 10H15L9 29Z"/></svg>RedBrowser</a></div></header><main class="wrap directory"><h1>Explore by topic</h1><div class="doors"><a class="door ai" href="/ai"><div class="art"><svg viewBox="0 0 200 140" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.5" aria-hidden="true"><rect x="56" y="31" width="88" height="78" rx="14"/><rect x="71" y="45" width="58" height="50" rx="8"/><path d="M73 31V17M91 31V9M109 31V17M127 31V9M73 109V123M91 109V131M109 109V123M127 109V131M56 48H31M56 70H21M56 92H31M144 48H169M144 70H179M144 92H169M82 81L91 59L100 81M85 75H97M112 59V81"/></svg></div><div class="copy"><h2>Artificial intelligence <span>→</span></h2><p>Model rankings, API pricing and comparisons.</p></div></a><a class="door health" href="/health"><div class="art"><svg viewBox="0 0 200 140" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.5" aria-hidden="true"><path d="M100 117C77 99 39 76 43 45C46 18 80 13 100 40C120 13 154 18 157 45C161 76 123 99 100 117Z"/><path d="M21 67H76L86 49L99 88L111 57L120 67H179" stroke-width="4"/></svg></div><div class="copy"><h2>Health <span>→</span></h2><p>Clinical studies, sponsors and recruitment status.</p></div></a><a class="door robotics" href="/robotics"><div class="art"><svg viewBox="0 0 200 140" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.5" aria-hidden="true"><path d="M44 119H128L119 105H54ZM71 105L52 73M103 105L76 64M65 44L105 19M83 63L122 43M129 24L153 46L141 60L114 45M144 58L154 68M140 84L139 72L154 65L169 72L168 84"/><circle cx="64" cy="59" r="18"/><circle cx="64" cy="59" r="6"/><circle cx="116" cy="32" r="16"/><circle cx="116" cy="32" r="5"/><path d="M31 119H174M145 119V99H165V119"/></svg></div><div class="copy"><h2>Robotics <span>→</span></h2><p>Research papers, authors and publication dates.</p></div></a></div></main><script src="/legacy.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>RedBrowser — Index</title>
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="icon" href="/mark.svg" />
+    <script defer src="/routes.js"></script>
+    <script defer src="/figures.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap mast">
+        <a class="brand" href="/"
+          ><svg width="32" height="34" viewBox="0 0 32 34" fill="#d63821" aria-hidden="true">
+            <path d="M1 8 30 0V7L1 15ZM1 18 30 10V17L1 25ZM1 28 30 20V27L1 34Z" /></svg
+          >RedBrowser</a
+        >
+        <nav>
+          <a href="/" class="active">Index</a><a href="/ai" class="">AI</a
+          ><a href="/health" class="">Health</a><a href="/robotics" class="">Robotics</a>
+        </nav>
+        <div class="utils">
+          <a href="/search" aria-label="Search"
+            ><svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              aria-hidden="true"
+            >
+              <circle cx="10" cy="10" r="7" />
+              <path d="M15 15L22 22" /></svg></a
+          ><a href="/saved"
+            ><svg
+              width="18"
+              height="20"
+              viewBox="0 0 20 24"
+              stroke="currentColor"
+              stroke-width="1.6"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path d="M3 2H17V21L10 16L3 21Z" /></svg
+            >Saved</a
+          >
+        </div>
+      </div>
+    </header>
+    <main class="wrap" id="main">
+      <section class="lead">
+        <h1>Research index</h1>
+        <form action="/search">
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            aria-hidden="true"
+          >
+            <circle cx="10" cy="10" r="7" />
+            <path d="M15 15L22 22" /></svg
+          ><input
+            name="q"
+            type="search"
+            placeholder="Search models, trials and papers"
+            aria-label="Search all sections"
+            required
+            maxlength="180"
+          /><button aria-label="Submit search">↵</button>
+        </form>
+      </section>
+      <div class="directory">
+        <a class="topic" href="/ai"
+          ><span class="num">01</span>
+          <div>
+            <h2>Artificial Intelligence</h2>
+            <p>Model rankings, API costs and release history</p>
+          </div>
+          <canvas width="900" height="360" data-art="ai" aria-hidden="true"></canvas
+          ><svg
+            class="arr"
+            viewBox="0 0 40 40"
+            stroke="currentColor"
+            stroke-width="2"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path d="M5 35L35 5M7 5H35V33" /></svg></a
+        ><a class="topic" href="/health"
+          ><span class="num">02</span>
+          <div>
+            <h2>Health</h2>
+            <p>Clinical studies, enrollment and recruitment</p>
+          </div>
+          <canvas width="900" height="360" data-art="health" aria-hidden="true"></canvas
+          ><svg
+            class="arr"
+            viewBox="0 0 40 40"
+            stroke="currentColor"
+            stroke-width="2"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path d="M5 35L35 5M7 5H35V33" /></svg></a
+        ><a class="topic" href="/robotics"
+          ><span class="num">03</span>
+          <div>
+            <h2>Robotics</h2>
+            <p>Robotics papers, authors and research areas</p>
+          </div>
+          <canvas width="900" height="360" data-art="robotics" aria-hidden="true"></canvas
+          ><svg
+            class="arr"
+            viewBox="0 0 40 40"
+            stroke="currentColor"
+            stroke-width="2"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path d="M5 35L35 5M7 5H35V33" /></svg
+        ></a>
+      </div>
+    </main>
+    <footer class="wrap">
+      <a href="/">RedBrowser</a><a href="/sources">Sources &amp; methodology</a>
+    </footer>
+  </body>
+</html>

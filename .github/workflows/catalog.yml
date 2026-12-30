@@ -1,4 +1,4 @@
-name: Refresh public AI catalogs
+name: Refresh public research catalogs
 on:
   schedule:
     - cron: '23 3 * * *'
