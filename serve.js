@@ -24,12 +24,15 @@ createServer(async (req, res) => {
           : '')
   const mime = {
     svg: 'image/svg+xml',
+    png: 'image/png',
+    woff2: 'font/woff2',
+    txt: 'text/plain',
     html: 'text/html',
     js: 'text/javascript',
     css: 'text/css',
     json: 'application/json',
   }
-  if (!/^[a-z]+\.(html|js|css|json|svg)$/.test(path)) {
+  if (!/^[a-zA-Z-]+\.(html|js|css|json|svg|png|woff2|txt)$/.test(path)) {
     res.writeHead(404)
     return res.end()
   }

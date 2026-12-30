@@ -1,134 +1,84 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>RedBrowser — Index</title>
-    <link rel="stylesheet" href="/style.css" />
-    <link rel="icon" href="/mark.svg" />
-    <script defer src="/routes.js"></script>
-    <script defer src="/figures.js"></script>
-  </head>
-  <body>
-    <header>
-      <div class="wrap mast">
-        <a class="brand" href="/"
-          ><svg width="32" height="34" viewBox="0 0 32 34" fill="#d63821" aria-hidden="true">
-            <path d="M1 8 30 0V7L1 15ZM1 18 30 10V17L1 25ZM1 28 30 20V27L1 34Z" /></svg
-          >RedBrowser</a
-        >
-        <nav>
-          <a href="/" class="active">Index</a><a href="/ai" class="">AI</a
-          ><a href="/health" class="">Health</a><a href="/robotics" class="">Robotics</a>
-        </nav>
-        <div class="utils">
-          <a href="/search" aria-label="Search"
-            ><svg
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              aria-hidden="true"
-            >
-              <circle cx="10" cy="10" r="7" />
-              <path d="M15 15L22 22" /></svg></a
-          ><a href="/saved"
-            ><svg
-              width="18"
-              height="20"
-              viewBox="0 0 20 24"
-              stroke="currentColor"
-              stroke-width="1.6"
-              fill="none"
-              aria-hidden="true"
-            >
-              <path d="M3 2H17V21L10 16L3 21Z" /></svg
-            >Saved</a
-          >
-        </div>
-      </div>
-    </header>
-    <main class="wrap" id="main">
-      <section class="lead">
-        <h1>Research index</h1>
-        <form action="/search">
-          <svg
-            width="20"
-            height="20"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.8"
-            aria-hidden="true"
-          >
-            <circle cx="10" cy="10" r="7" />
-            <path d="M15 15L22 22" /></svg
-          ><input
-            name="q"
-            type="search"
-            placeholder="Search models, trials and papers"
-            aria-label="Search all sections"
-            required
-            maxlength="180"
-          /><button aria-label="Submit search">↵</button>
-        </form>
-      </section>
-      <div class="directory">
-        <a class="topic" href="/ai"
-          ><span class="num">01</span>
-          <div>
-            <h2>Artificial Intelligence</h2>
-            <p>Model rankings, API costs and release history</p>
-          </div>
-          <canvas width="900" height="360" data-art="ai" aria-hidden="true"></canvas
-          ><svg
-            class="arr"
-            viewBox="0 0 40 40"
-            stroke="currentColor"
-            stroke-width="2"
-            fill="none"
-            aria-hidden="true"
-          >
-            <path d="M5 35L35 5M7 5H35V33" /></svg></a
-        ><a class="topic" href="/health"
-          ><span class="num">02</span>
-          <div>
-            <h2>Health</h2>
-            <p>Clinical studies, enrollment and recruitment</p>
-          </div>
-          <canvas width="900" height="360" data-art="health" aria-hidden="true"></canvas
-          ><svg
-            class="arr"
-            viewBox="0 0 40 40"
-            stroke="currentColor"
-            stroke-width="2"
-            fill="none"
-            aria-hidden="true"
-          >
-            <path d="M5 35L35 5M7 5H35V33" /></svg></a
-        ><a class="topic" href="/robotics"
-          ><span class="num">03</span>
-          <div>
-            <h2>Robotics</h2>
-            <p>Robotics papers, authors and research areas</p>
-          </div>
-          <canvas width="900" height="360" data-art="robotics" aria-hidden="true"></canvas
-          ><svg
-            class="arr"
-            viewBox="0 0 40 40"
-            stroke="currentColor"
-            stroke-width="2"
-            fill="none"
-            aria-hidden="true"
-          >
-            <path d="M5 35L35 5M7 5H35V33" /></svg
-        ></a>
-      </div>
-    </main>
-    <footer class="wrap">
-      <a href="/">RedBrowser</a><a href="/sources">Sources &amp; methodology</a>
-    </footer>
-  </body>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Search and compare AI models, explore clinical trial updates and read robotics papers with direct links to public sources.">
+  <title>Research index — RedBrowser</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="preload" href="/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/routes.js"></script>
+  <script defer src="/figures.js"></script>
+  <script type="module" src="/app.js"></script>
+</head>
+<body class="home-page">
+ <a class="skip" href="#main">Skip to content</a>
+ <header>
+  <div class="wrap mast">
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="30" alt="">RedBrowser</a>
+    <nav aria-label="Main"><a href="/" class="active" aria-current="page">Index</a><a href="/ai">AI</a><a href="/health">Health</a><a href="/robotics">Robotics</a></nav>
+    <div class="utils">
+      <a href="/search" aria-label="Search" title="Search (Ctrl K)"><svg width="20" height="20" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg></a>
+      <a href="/saved" ><svg width="20" height="20" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4a1.5 1.5 0 0 1 1.5-1.5h11A1.5 1.5 0 0 1 19 4v17l-7-4-7 4z"/></svg>Saved<span id="count" hidden></span></a>
+    </div>
+  </div>
+ </header>
+ <main class="wrap" id="main">
+  <section class="hero" aria-labelledby="title">
+   <div class="visual"><canvas aria-hidden="true"></canvas><button id="motion" aria-label="Pause animation" hidden></button></div>
+   <div class="intro">
+    <a class="edition" href="/sources"><i></i><span id="coverage">Public catalogs</span><span class="divider"></span><span id="asof">Source notes</span></a>
+    <h1 id="title">Research index<span>.</span></h1>
+    <p>Explore AI models, clinical trials and robotics papers.</p>
+    <form action="/search" class="query" role="search">
+      <svg width="20" height="20" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg><input name="q" type="search" placeholder="Search the index…" aria-label="Search all sections" maxlength="180" autocomplete="off" required />
+      <kbd>/</kbd><button aria-label="Submit search"><svg width="20" height="20" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+    </form>
+    <div class="examples">Try <a href="/search?q=Llama">Llama</a><a href="/search?q=diabetes">Diabetes</a><a href="/search?q=humanoid">Humanoid robots</a></div>
+   </div>
+  </section>
+  <section class="directory" aria-label="Browse by field">
+   <article class="topic ai">
+      <a class="cover" href="/ai">
+        <div class="illustration"><div class="plate"></div><span class="num">01</span><svg width="20" height="20" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M6 5h13v13"/></svg></div>
+        <h2>Artificial Intelligence</h2><div class="micro" id="mini-ai">Models</div>
+      </a>
+      <div class="paths"><a href="/ai">Models</a><a href="/ai?set=bench">Benchmarks</a><a href="/ai?set=api">Pricing</a></div>
+     </article><article class="topic health">
+      <a class="cover" href="/health">
+        <div class="illustration"><div class="plate"></div><span class="num">02</span><svg width="20" height="20" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M6 5h13v13"/></svg></div>
+        <h2>Health</h2><div class="micro" id="mini-health">Studies</div>
+      </a>
+      <div class="paths"><a href="/health">Trials</a><a href="/health?filter=recruiting">Recruiting</a></div>
+     </article><article class="topic robotics">
+      <a class="cover" href="/robotics">
+        <div class="illustration"><div class="plate"></div><span class="num">03</span><svg width="20" height="20" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M6 5h13v13"/></svg></div>
+        <h2>Robotics</h2><div class="micro" id="mini-robotics">Papers</div>
+      </a>
+      <div class="paths"><a href="/robotics">Papers</a><a href="/robotics?filter=cs.RO">cs.RO</a></div>
+     </article>
+  </section>
+  <section class="explorer">
+    <div class="newsbar"><h2>Chart explorer</h2><div class="filters" aria-label="Select charts">
+      <button data-chart="bench" aria-pressed="true">Benchmarks</button><button data-chart="api" aria-pressed="false">Pricing</button><button data-chart="health" aria-pressed="false">Health</button><button data-chart="robotics" aria-pressed="false">Robotics</button>
+    </div></div>
+    <div id="overview"></div>
+  </section>
+  <section class="latest" aria-labelledby="updates">
+   <div class="newsbar"><h2 id="updates">Latest updates</h2><div class="filters" aria-label="Filter updates">
+     <button data-field="all" aria-pressed="true">All</button><button data-field="ai" aria-pressed="false">AI</button><button data-field="health" aria-pressed="false">Health</button><button data-field="robotics" aria-pressed="false">Robotics</button>
+   </div></div>
+   <div id="feed" aria-live="polite">Opening the latest index…</div>
+   <button class="btn" id="more" hidden>Show more <svg width="20" height="20" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg></button>
+  </section>
+ </main>
+ <footer class="wrap"><a href="/">RedBrowser</a><a href="/sources">Sources &amp; methodology <svg width="20" height="20" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M6 5h13v13"/></svg></a></footer>
+ <dialog id="finder" aria-label="Search RedBrowser">
+   <form action="/search" role="search"><svg width="20" height="20" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg><input type="search" placeholder="Search all catalogs…" aria-label="Find a record" name="q" autocomplete="off" maxlength="180" required><button id="close" type="button">Esc</button></form>
+   <div class="suggestions"></div>
+   <a class="all" href="/search">Advanced search <svg width="20" height="20" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
+ </dialog>
+ <div id="message" role="status" hidden></div>
+</body>
 </html>
