@@ -12,3 +12,9 @@ test('reject partial, duplicate and malformed rows',()=>{
  assert.throws(()=>parse('hub',[...rows,{id:'other'}]))
 })
 test('stable conversion',()=>assert.deepEqual(parse('hub',rows),parse('hub',rows)))
+import {sectionRows} from './lib/sections.js'
+test('reject incomplete and unknown sections',()=>{
+ assert.throws(()=>sectionRows('health','{"studies":[]}'))
+ assert.throws(()=>sectionRows('robotics','<feed></feed>'))
+ assert.throws(()=>sectionRows('other',''))
+})

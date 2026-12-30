@@ -9,7 +9,7 @@ createServer(async(req,res)=>{
   res.json=v=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(v))}
   return catalog(req,res)
  }
- const path=u.pathname==='/'?'index.html':u.pathname.slice(1)
+ const path=u.pathname==='/'?'index.html':u.pathname.slice(1)+(['/ai','/health','/robotics'].includes(u.pathname)?'.html':'')
  const mime={html:'text/html',js:'text/javascript',css:'text/css',json:'application/json'}
  if(!/^[a-z]+\.(html|js|css|json)$/.test(path)){res.writeHead(404);return res.end()}
  try{
