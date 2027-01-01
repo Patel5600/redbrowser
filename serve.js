@@ -15,13 +15,23 @@ createServer(async (req, res) => {
     }
     return catalog(req, res)
   }
-  const path =
-    u.pathname === '/'
-      ? 'index.html'
-      : u.pathname.slice(1) +
-        (['/ai', '/health', '/robotics', '/search', '/saved', '/sources'].includes(u.pathname)
-          ? '.html'
-          : '')
+  const path = [
+    '/',
+    '/ai',
+    '/search',
+    '/saved',
+    '/sources',
+    '/models',
+    '/benchmarks',
+    '/pricing',
+    '/compare',
+    '/timeline',
+    '/personal',
+    '/publishers',
+    '/releases',
+  ].includes(u.pathname)
+    ? 'index.html'
+    : u.pathname.slice(1)
   const mime = {
     svg: 'image/svg+xml',
     png: 'image/png',
@@ -44,4 +54,4 @@ createServer(async (req, res) => {
     res.writeHead(404)
     res.end()
   }
-}).listen(4173, '127.0.0.1', () => console.log('http://127.0.0.1:4173'))
+}).listen(Number(process.env.PORT || 4173), '127.0.0.1', () => console.log('Serving the AI index'))

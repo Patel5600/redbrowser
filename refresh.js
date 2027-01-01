@@ -1,21 +1,38 @@
-import { collect, sources } from './lib/catalog.js'
-import { readFile, writeFile, rename } from 'node:fs/promises'
-for (const key of Object.keys(sources)) {
-  const file = 'public/' + key + '.json'
-  try {
-    const data = await collect(key)
-    const prev = await readFile(file, 'utf8')
-      .then(JSON.parse)
-      .catch((e) => {
-        if (e.code !== 'ENOENT') throw e
-      })
-    if (prev && data.rows.length < prev.rows.length * 0.8) throw Error('Large unexplained drop')
-    const tmp = file + '.' + process.pid + '.tmp'
-    await writeFile(tmp, JSON.stringify(data))
-    await rename(tmp, file)
-    console.log(key, data.at, data.rows.length)
-  } catch (e) {
-    console.error(key, e.message)
-    process.exitCode = 1
+import { collect } from './lib/catalog.js'
+import { validate } from './lib/validate.js'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { writeFile, readFile, rename } from 'node:fs/promises'
+const file = 'public/pack.json'
+const prev = await readFile(file, 'utf8')
+  .then(JSON.parse)
+  .catch((e) => {
+    if (e.code !== 'ENOENT') throw e
+  })
+const [hub, api, epoch] = await Promise.all([
+  collect('hub'),
+  collect('api'),
+  promisify(execFile)(process.platform === 'win32' ? 'python' : 'python3', ['-B', 'epoch.py'], {
+    maxBuffer: 4e6,
+    timeout: 65000,
+  }).then(({ stdout }) => JSON.parse(stdout)),
+])
+const at = new Date().toISOString(),
+  date = at.slice(0, 10)
+const bundle = { version: 1, at, hub: hub.rows, api: api.rows, eci: epoch.rows, runs: epoch.runs }
+const daily = { date },
+  changes = {}
+for (const key of ['hub', 'api', 'eci', 'runs']) {
+  const seen = new Map(prev?.[key].map((r) => [r.id, r]))
+  daily[key] = bundle[key].length
+  if (prev) {
+    const added = bundle[key].filter((r) => !seen.has(r.id))
+    changes[key] = { added: added.length, sample: added.slice(0, 6).map((r) => r.id) }
   }
 }
+bundle.days = [...(prev?.days || []).filter((d) => d.date !== date), daily].slice(-31)
+bundle.changes = changes
+validate(bundle, prev)
+console.log('Validated', daily)
+await writeFile(file + '.tmp', JSON.stringify(bundle))
+await rename(file + '.tmp', file)

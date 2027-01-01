@@ -1,62 +1,40 @@
 # RedBrowser
 
-The root reads local snapshots for the illustrated directory, chart explorer and update list. Only individual sections request upstream refreshes. /ai has the AI features below. /health lists 50 recent ClinicalTrials.gov updates and /robotics lists 50 recent arXiv cs.RO submissions, including cross-listed work. Each has its own filters, saved IDs and exports. GET /api/catalog also supports source=health and source=robotics. The scheduled refresh covers all four catalogs. The public views cover recent samples only.
+[Open the dashboard](https://redbrowser.vercel.app) · [Compare models](https://redbrowser.vercel.app/compare) · [Inspect sources and refreshes](https://redbrowser.vercel.app/sources)
 
-## Route map
+RedBrowser is an AI model explorer. Search across model repositories, API listings, evaluation results and selected milestones with Ctrl/Cmd K or /. Open any model for source links, a reference and measurements. Sort or filter a table and export the matching records as JSON. Compare up to three models from the same catalog. The token calculator multiplies published text rates by the input and output volumes you specify. It makes no inference calls.
 
-| Route | Scope | Source or behavior |
-| --- | --- | --- |
-| / | Directory, charts and search | Bundled snapshots |
-| /search?q=robot | All bundled catalogs | Keyword matching across public records |
-| /ai | Models, pricing, publishers, comparisons and history | Hugging Face and OpenRouter |
-| /ai?set=bench | Open LLM v2 benchmark archive | Fixed, filtered dataset with six normalized scores |
-| /health | Registry updates by status, condition and country | ClinicalTrials.gov v2 |
-| /robotics | Papers by author and primary subject | arXiv Atom feed for cs.RO |
-| /saved | Device-local records | Existing watchlist IDs imported on first save |
-| /sources | Source definitions and coverage | Static guidance |
+## What the charts measure
 
-A record has a stable URL with its source and ID. Its availability depends on the current source window or a local saved copy. Old hash links are mapped in public/routes.js. HTTP GET on a section loads a small static page, then the browser loads that section’s snapshot and validates the current feed. Upstream data is untrusted. Links use fixed source hosts or reviewed historical references. Avoid sensitive queries as search terms appear in URLs.
+- [Epoch AI, Capabilities & benchmarking](https://epoch.ai/benchmarks) provides the [Epoch Capabilities Index](https://epoch.ai/eci) and ten evaluation suites. Selected rows have been regrouped, normalized to percentages for the test scores and reformatted under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The ECI itself is an index. The frontier connects record ECI observations by release date for four labs, carrying in a record from before the window where available. Interpolated lines do not represent additional measurements.
+- Model profiles show the highest reported version mean per matching Epoch model group and test. Individual run IDs remain available. The radar uses six axes with a 0–100 scale. Missing observations leave gaps. The overview chooses the highest ECI model with coverage on all six tests and the highest such model from a different lab.
+- [Hugging Face Hub](https://huggingface.co/docs/hub/models-download-stats) supplies up to 5,000 public repositories ordered by rolling downloads. [OpenRouter](https://openrouter.ai/api/v1/models) supplies listings, supported parameters, context and USD rates per million text tokens. Unknown rates remain blank. Other fees or price tiers may apply.
+- The first three mini charts group current records by creation, listing or release month. The fourth tracks the best ECI through each month. They cover 18 months including the partial current month. Counts across sources overlap.
+- The [Open LLM Leaderboard v2](https://huggingface.co/datasets/open-llm-leaderboard/contents) archive is pinned to revision 9c09a7cae43334062a82cb164f2ef255013dafa2 from March 2025. Its six normalized scores are separate from Epoch scores. The curated timeline and this archive change only through review.
 
-## AI section
+## Run and verify locally
 
-A public AI model index with separate Hugging Face download rankings, OpenRouter pricing, publisher pages, comparisons, a device-local watchlist, and a curated history. The two sources overlap. Their counts are independent.
-
-## Visual research tools
-
-- The search icon or Ctrl/Cmd+K opens instant results. Slash focuses the visible search field. Search filters and pagination live in the URL. Saving is browser-local.
-- The index counts catalog entries, not distinct products. The latest updates section excludes historical milestones and the benchmark archive. Regulatory records show registry updates, not outcomes. The animated wave is decorative and supports reduced motion.
-- Distribution plots use filtered records. Hover over scatter points for exact values and click a point for its source record. Tables and record pages expose the same measures. The horizontal plot axis is log(1+x). Missing numeric values are excluded. No time trend is inferred from a single date.
-- Compare two models inside the same catalog. Benchmark profiles use six fixed 0–100 axes. The OpenRouter calculator multiplies per-million text rates by token counts and excludes other fees.
-
-### Benchmark provenance
-
-[Open LLM Leaderboard v2 data](https://huggingface.co/datasets/open-llm-leaderboard/contents/tree/9c09a7cae43334062a82cb164f2ef255013dafa2), archived March 20, 2025. See [normalization](https://huggingface.co/docs/leaderboards/open_llm_leaderboard/normalization). These scores are separate from download counts and API listings.
-
-Run `node benchmarks.js` to reconstruct the frozen numerical subset from the pinned revision. Of 470 rows marked Official Providers, the index includes 349 unflagged, original bfloat16 entries with a publisher/model ID and complete scores. One missing parameter count is excluded from size plots. Do not silently update this revision in the daily workflow. Review the evaluation protocol and tests first.
-
-Run `node pages.js` after edits to the shared HTML generator. The pages are checked in for static hosting. Inter is bundled under public/Inter-OFL.txt. The scientific plates are original generated illustrations.
-
-## Run locally
-
-Node 22 or newer. No dependencies, API keys or account required.
+Use Node.js 22+ and Python 3.10+ on PATH. There are no project dependencies to install.
 
 ```sh
 node --test
 node serve.js
 ```
 
-Visit http://127.0.0.1:4173. Run `node refresh.js` to replace local fallback snapshots. Use a single writer. Failed sources keep their prior file. Snapshots are public metadata, never model weights.
+Open [the local dashboard](http://127.0.0.1:4173). Set PORT to change the port. The site starts with the bundled snapshot, then checks the latest validated publication. To refresh the local snapshot from public sources, run `node refresh.js` followed by `node --test`. This changes only public/pack.json. A failed fetch or validation leaves that file as it was.
 
-## Deployment
+## Daily data and production
 
-Vercel project root is the repository root. Use the Other framework preset, static output public, and Node functions under api. No build command required. Confirm the production branch and domain before rollout. Revert the commit or restore the previous Vercel deployment on failure.
+1. The GitHub Actions workflow in .github/workflows/catalog.yml runs on main at 03:23 UTC (08:53 IST) daily. The Actions tab also supports a manual run on main. Scheduling depends on GitHub Actions and can be delayed. The job uses the repository token with contents write access and a standard Linux runner. It requires no local computer, private data feed or API key.
+2. The job tests the previous snapshot. The collectors read bounded public responses from fixed endpoints. The Python reader opens selected CSV members of Epoch’s ZIP in memory. Validation checks dates, IDs, minimum coverage, ten suites, numeric ranges, daily counts, changes, payload size and at least 80% ID retention per feed. A valid candidate atomically replaces the snapshot. Up to 31 daily totals and samples of the newest additions are retained.
+3. Tests run again. Only public/pack.json is staged and committed. A conflicting push stops the job. Inspect a failed run before retrying. Changes to code, thresholds, data sources and workflows require human review. The job does not make code edits or bypass branch rules.
+4. The Vercel project **redbrowser** uses the repository root, no framework, no installation or build step and the public output directory in vercel.json. Use the connected main branch or run `vercel deploy --prod` from the linked checkout for an approved release. No environment secrets or writable runtime disk are required.
+5. The same-origin GET endpoint /api/catalog?source=all revalidates the published snapshot on the public main branch independently of Vercel builds. The other allowed values are hub, api, eci and runs. The browser checks on load, hourly while visible and on manual refresh. CDN caching can delay a change. If the endpoint is unavailable, the page keeps its current snapshot and shows the fallback state. Check /sources for the snapshot time. Use the deployment dashboard to roll back a bad release. Revert a bad data commit through review if the latest published data also needs rollback.
 
-GET /api/catalog?source=hub or source=api returns a retrieval time in UTC and normalized rows. Only the four named endpoints are accepted. Invalid requests get 400, upstream failures 503. Each visit checks the CDN, which can serve cached data. The browser starts with bundled snapshots and falls back per source. A scheduled workflow, if enabled with write permission, refreshes snapshots at 03:23 UTC daily. Check Actions for actual completion. The source history remains hand-reviewed. No external alerts, account synchronization or comprehensive historical crawl.
+## Personalization and privacy
 
-## Sources
+**For you** updates its ranking after Useful or Less like this. It uses a beta prior per catalog, publisher and category with an uncertainty bonus. Up to 500 explicit ratings, bookmarks and display preferences remain in browser storage on this device. Undo or reset feedback in the app. This changes suggested models only. There is no training service, automatic code generation, account sync or upload of feedback.
 
-- https://huggingface.co/api/models?sort=downloads&limit=100
-- https://openrouter.ai/api/v1/models
-- Individual references in public/history.json
+## Assets
 
-Download volume is a rolling count, not unique users. Prompt and completion pricing in USD per million tokens excludes extra request or modality fees. Negative or missing prices display as unknown. Catalog IDs and timestamps come from the source and do not prove original model release dates. The browser stores saved records locally, including source IDs. Cross-topic search uses the bundled snapshot. Section views revalidate against the API. Archive and search operate on the visible catalog dataset. This design is bounded by response size and client memory. Daily Git snapshots permit recovery but are not a full price-history API.
+[Inter](public/Inter-OFL.txt) and the [Lobe Icons](public/icons-license.txt) provider marks are served locally under their respective licenses. Charts use SVG and support reduced motion. No WebGL is required.

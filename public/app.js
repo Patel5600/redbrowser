@@ -1,912 +1,1406 @@
-import { charts, metrics, profile, groups, breakdown } from './charts.js'
 import {
-  recordTitle as label,
-  recordDay as day,
-  recordKey as idOf,
-  lookup,
-  recent,
-  estimate,
-  citation,
-} from './indexing.js'
-const $ = (s) => document.querySelector(s),
-  main = $('main')
-const h = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';')
-const params = new URLSearchParams(location.search),
-  section = location.pathname
-    .slice(1)
-    .replace(/\.html$/, '')
-    .replace(/^index$/, '')
-const catalogs = {
-  bench: ['Benchmarks', 'Open LLM Leaderboard v2', 'ai', 'https://huggingface.co/'],
-  hub: ['Models', 'Hugging Face', 'ai', 'https://huggingface.co/'],
-  api: ['API pricing', 'OpenRouter', 'ai', 'https://openrouter.ai/'],
-  history: ['History', 'Selected primary sources', 'ai', ''],
-  health: ['Clinical studies', 'ClinicalTrials.gov', 'health', 'https://clinicaltrials.gov/study/'],
-  robotics: ['Papers', 'arXiv · cs.RO', 'robotics', 'https://arxiv.org/abs/'],
-}
-const titles = {
-  ai: 'Artificial Intelligence',
-  health: 'Health',
-  robotics: 'Robotics',
-  saved: 'Saved',
-  search: 'Search',
-  sources: 'Sources',
-}
-const multi = ['search', 'saved'].includes(section)
-const k =
-  section === 'ai'
-    ? ['api', 'history', 'bench'].includes(params.get('set'))
-      ? params.get('set')
-      : 'hub'
-    : section
-const view =
-  ['compare', 'publishers'].includes(params.get('view')) && ['hub', 'api', 'bench'].includes(k)
-    ? params.get('view')
-    : ''
-const org = params.get('org'),
-  focusID = multi ? null : params.get('id')
-const data = new Map(),
-  states = new Map()
-const by = (r) => r.org || r.by || r.organization
-const url = (path, args = {}) => '/' + path + '?' + new URLSearchParams(args)
-const link = (path, args, text, active = false) =>
-  `<a class="${active ? 'active' : ''}" href="${h(url(path, args))}">${h(text)}</a>`
-const target = (r) => h(url(catalogs[r.key][2], { set: r.key, id: r.id }))
-const original = (r) =>
-  r.key === 'history' ? r.source : catalogs[r.key][3] + r.id.split('/').map(encodeURIComponent).join('/')
-const external = (u, t) =>
-  !/^https:\/\//.test(u)
-    ? ''
-    : `<a class="btn" target="_blank" rel="noopener noreferrer" href="${h(u)}">${h(t)} →</a>`
-const num = (x) => (x == null ? '—' : Number(x).toLocaleString('en-US', { maximumFractionDigits: 9 }))
-const money = (x) => (x == null ? '—' : '$' + num(x))
-const opts = (list, v) =>
-  list.map((x) => `<option value="${h(x)}" ${x === v ? 'selected' : ''}>${h(x)}</option>`).join('')
-const unique = (xs) => [...new Set(xs.filter(Boolean))].sort()
-const sets = Object.keys(catalogs)
-let book = new Map(),
-  storageNotice = ''
-try {
-  const stored = localStorage.getItem('redbrowser.saved.2')
-  if (stored) book = new Map(JSON.parse(stored))
-  else {
-    for (const key of ['rb1', 'rb-health', 'rb-robotics']) {
-      for (const id of JSON.parse(localStorage.getItem(key) || '[]'))
-        book.set(key === 'rb1' ? id : key.slice(3) + ':' + id, null)
-    }
-  }
-} catch {
-  storageNotice = 'Storage unavailable. Saves will last for this session.'
-}
-function saveButton(r) {
-  const active = book.has(idOf(r))
-  return `<button class="save" data-save="${h(idOf(r))}" aria-label="${active ? 'Unsave' : 'Save'} ${h(label(r))}" aria-pressed="${active}">${$('.utils a:last-child svg').outerHTML}</button>`
-}
-function records() {
-  if (!multi) return data.get(k) || []
-  const all = sets.flatMap((key) => data.get(key) || [])
-  if (section === 'search') return all
-  const current = new Map(all.map((r) => [idOf(r), r]))
-  return [...book.entries()]
-    .reverse()
-    .map(([id, row]) => current.get(id) || row)
-    .filter((r) => r && sets.includes(r.key))
-}
-let query = params.get('q') || '',
-  filter = params.get('filter') || '',
-  extra = params.get('extra') || '',
-  since = params.get('since') || '',
-  until = params.get('until') || '',
-  page = Math.max(0, (parseInt(params.get('page'), 10) || 1) - 1)
-let sort = k === 'hub' ? 'downloads' : k === 'api' ? 'day' : k === 'bench' ? 'avg' : 'date',
-  sign = -1
-const aiTable = ['hub', 'api', 'bench'].includes(k)
-let metric = metrics.indexOf(params.get('metric'))
-const columns =
-  k === 'bench'
-    ? {
-        name: 'Model',
-        avg: 'Average',
-        params: 'Size · B',
-        ...Object.fromEntries(metrics.map((name, i) => ['s' + i, name])),
-      }
-    : k === 'hub'
-      ? { name: 'Model', downloads: 'Downloads · 30d', likes: 'Likes', tag: 'Task', day: 'Created' }
-      : {
-          name: 'API model',
-          input: 'Input / 1M',
-          output: 'Output / 1M',
-          context: 'Context',
-          day: 'Listed',
-        }
-if (aiTable && Object.hasOwn(columns, params.get('sort'))) {
-  sort = params.get('sort')
-  sign = params.get('dir') === '1' ? 1 : -1
-}
-const cell = (r, c) => (k === 'bench' && /^s[0-5]$/.test(c) ? r.scores[Number(c[1])] : r[c])
-const values = (r, c) =>
-  k === 'bench' && (c === 'avg' || c.startsWith('s'))
-    ? '<span class="heat" style="--v:' + cell(r, c) + '%">' + cell(r, c).toFixed(2) + '</span>'
-    : ['input', 'output'].includes(c)
-      ? money(r[c])
-      : ['downloads', 'likes', 'context', 'params'].includes(c)
-        ? num(r[c])
-        : h(r[c])
-function filtered() {
-  const xs = lookup(records(), query).filter((r) => {
-    if (org && org !== r.org) return false
-    if (filter && filter !== (multi ? catalogs[r.key][0] : r.group || r.tag || r.organization))
-      return false
-    if (extra && !(r.countries || r.authors || []).includes(extra)) return false
-    if ((since && day(r) < since) || (until && day(r) > until)) return false
-    return true
-  })
-  if (multi) return xs
-  return xs.sort((a, b) => {
-    const x = cell(a, sort),
-      y = cell(b, sort)
-    if (x == null || y == null) return (x == null) - (y == null)
-    return sign * (typeof x === 'number' ? x - y : x.localeCompare(y))
-  })
-}
-function table(rows) {
-  const order = Object.keys(columns)
-  if (k === 'bench' && metric >= 0) {
-    const index = order.indexOf('s' + metric)
-    ;[order[1], order[index]] = [order[index], order[1]]
-  }
-  const head = order
-    .map((c) => [c, columns[c]])
-    .map(
-      ([c, title]) =>
-        `<th><button data-sort="${c}">${title} ${sort === c ? (sign === 1 ? '↑' : '↓') : '↕'}</button></th>`,
-    )
-    .join('')
-  return `<table class="table ${k}-table"><thead><tr><th></th>${head}</tr></thead><tbody>${rows
-    .map(
-      (r, i) =>
-        `<tr><td>${saveButton(r)}</td><td><span class="rank">${page * 20 + i + 1}</span><a href="${target(r)}">${h(r.name)}</a><small>${h(r.org)}</small></td>${order
-          .slice(1)
-          .map((c) => `<td>${values(r, c)}</td>`)
-          .join('')}</tr>`,
-    )
-    .join('')}</tbody></table>`
-}
-function item(r) {
-  const tag = multi ? catalogs[r.key][0] : r.group || r.category
-  const desc =
-    r.key === 'history'
-      ? r.detail
-      : r.key === 'health'
-        ? r.conditions?.slice(0, 3).join(' · ')
-        : r.key === 'robotics'
-          ? r.id
-          : r.tag
-  return `<article class="item"><time class="date">${h(day(r))}</time><div><h3><a href="${target(r)}">${h(label(r))}</a></h3><p>${h(by(r))}</p><small>${h(desc)}</small></div><span class="badge">${h(tag)}</span>${saveButton(r)}</article>`
-}
-function results() {
-  const xs = filtered(),
-    n = aiTable ? 20 : 12
-  page = Math.min(page, Math.max(0, Math.ceil(xs.length / n) - 1))
-  const rows = xs.slice(page * n, page * n + n)
-  $('#visuals').innerHTML = multi
-    ? section === 'saved' || query.trim()
-      ? breakdown(lookup(records(), query), catalogs)
-      : ''
-    : charts(k, xs, metric)
-  $('#total').textContent = xs.length + (xs.length === 1 ? ' result' : ' results')
-  $('#export').disabled = !xs.length
-  const empty =
-    section === 'saved' && !book.size
-      ? 'Bookmark a record to save it on this device.'
-      : section === 'search' && !query.trim()
-        ? 'Enter a model name, sponsor, author or keyword.'
-        : 'No matches in this selection.'
-  if (!rows.length || (section === 'search' && !query.trim())) {
-    $('#result').innerHTML = `<div class="blank">${empty}</div>`
-    $('#export').disabled = true
-    $('#total').textContent = ''
-    return
-  }
-  $('#result').innerHTML =
-    (aiTable ? table(rows) : `<div class="items">${rows.map(item).join('')}</div>`) +
-    `<div class="pager"><span>${page * n + 1}–${page * n + rows.length} of ${xs.length}</span><div><button class="btn" data-page="-1" ${page === 0 ? 'disabled' : ''}>Previous</button><button class="btn" data-page="1" ${(page + 1) * n >= xs.length ? 'disabled' : ''}>Next</button></div></div>`
-}
-function fields(r) {
-  switch (r.key) {
-    case 'bench':
-      return {
-        'Average score': r.avg.toFixed(2),
-        'Parameters (B)': num(r.params),
-        ...Object.fromEntries(metrics.map((m, i) => [m, r.scores[i].toFixed(2)])),
-        Architecture: r.tag,
-        Submitted: r.day,
-      }
-    case 'hub':
-      return {
-        Repository: r.id,
-        Publisher: r.org,
-        Task: r.tag,
-        'Downloads · 30 days': num(r.downloads),
-        Likes: num(r.likes),
-        'License tag': r.license,
-        Created: r.day,
-      }
-    case 'api':
-      return {
-        'Model ID': r.id,
-        Namespace: r.org,
-        'Input / 1M tokens': money(r.input),
-        'Output / 1M tokens': money(r.output),
-        'Context tokens': num(r.context),
-        Modality: r.tag,
-        Parameters: r.features?.join(', '),
-        Listed: r.day,
-      }
-    case 'health':
-      return {
-        'Study ID': r.id,
-        Sponsor: r.by,
-        'Registry status': r.group,
-        'Study type': r.note,
-        Conditions: r.conditions?.join(', '),
-        Phase: r.phase?.join(', '),
-        Enrollment:
-          r.enrollment?.count == null
-            ? '—'
-            : num(r.enrollment.count) + ' · ' + (r.enrollment.type || '').toLowerCase(),
-        Countries: r.countries?.join(', '),
-        'Start date': r.start,
-        'Last update posted': r.date,
-      }
-    case 'robotics':
-      return {
-        'arXiv ID': r.id,
-        Authors: r.authors?.join(', ') || r.by,
-        'Primary category': r.group,
-        Submitted: r.date,
-        Revised: r.updated,
-      }
-    default:
-      return {
-        Organization: r.organization,
-        Scope: r.scope,
-        'Reported milestone': r.date,
-        'Related date': r.related_date,
-      }
-  }
-}
-function pairs(r) {
-  return Object.entries(fields(r))
-    .map(([n, v]) => `<div class="pair"><span>${n}</span><span>${h(v || '—')}</span></div>`)
-    .join('')
-}
-function related(r) {
-  const candidates = records().filter((x) => x.id !== r.id)
-  const matching = (x) => {
-    if (k === 'health')
-      return x.conditions?.some((c) => c !== 'Healthy' && r.conditions?.includes(c)) || r.by === x.by
-    if (k === 'robotics') return x.authors?.some((a) => r.authors?.includes(a))
-    if (k === 'history') return x.entity === r.entity
-    return x.org === r.org
-  }
-  const matches = candidates.filter(matching).slice(0, 4)
-  if (!matches.length) return ''
-  const title =
-    {
-      health: 'Same sponsor or condition',
-      robotics: 'Papers with shared authors',
-      history: 'Other milestones',
-    }[k] || 'Other listings by ' + r.org
-  return `<section class="related"><h3>${h(title)}</h3>${matches.map((x) => `<a href="${target(x)}">${h(label(x))} →</a>`).join('')}</section>`
-}
-function detail() {
-  const r = records().find((r) => String(r.id) === focusID) || book.get(k + ':' + focusID)
-  if (!r) return '<p>Outside the current catalog. Use the section link above to return.</p>'
-  document.title = label(r) + ' — RedBrowser'
-  return `<section class="detail"><h1>${h(label(r))}</h1>${r.detail ? '<p>' + h(r.detail) + '</p>' : ''}
- ${profile(records(), [r])}
- <div class="line">${saveButton(r)}<button class="btn" id="cite">Copy reference</button>${external(original(r), 'Open ' + (k === 'history' ? 'original source' : catalogs[k][1]))}
- ${k === 'robotics' ? external('https://arxiv.org/pdf/' + encodeURIComponent(r.id), 'Read PDF') : ''}
- ${aiTable ? link('ai', { view: 'compare', set: k, left: r.id }, 'Compare →') + link('ai', { set: k, org: r.org }, 'More by ' + r.org) : ''}</div>
- ${pairs(r)}</section>${related(r)}`
-}
-let picks = [params.get('left'), params.get('right')]
-function comparison() {
-  const rows = records(),
-    ids = rows.map((r) => r.id).sort()
-  if (rows.length < 2) return '<p>Two listings required.</p>'
-  if (!ids.includes(picks[0])) picks[0] = rows[0].id
-  if (!ids.includes(picks[1]) || picks[0] === picks[1]) picks[1] = rows.find((r) => r.id !== picks[0]).id
-  const selected = picks.map((id) => rows.find((r) => r.id === id))
-  return `${k === 'api' ? calculator(selected) : profile(rows, selected)}<div class="columns">${picks
-    .map((id, i) => {
-      const r = rows.find((x) => x.id === id)
-      return `<div class="choice"><select data-choice="${i}" aria-label="Model ${i + 1}">${opts(
-        ids.filter((x) => x !== picks[1 - i]),
-        id,
-      )}</select>${pairs(r)}<div class="line">${saveButton(r)}<a href="${target(r)}">Full record →</a></div></div>`
-    })
-    .join('')}</div>`
-}
-function publishers() {
-  const counts = new Map()
-  for (const r of records()) counts.set(r.org, (counts.get(r.org) || 0) + 1)
-  return [...counts]
-    .sort((a, b) => b[1] - a[1])
-    .map(
-      ([name, count]) =>
-        `<div class="pair">${link('ai', { set: k, org: name }, name)}<span>${count} listings</span></div>`,
-    )
-    .join('')
-}
-const descriptions = {
-  bench: 'Open LLM v2 · March 2025 archive · Normalized scores',
-  hub: 'Top 100 by rolling 30-day downloads.',
-  api: 'USD per million tokens. Extra fees may apply. A dash means the rate is variable or unavailable.',
-  history: 'Selected AI milestones since 2008. Each entry links to the evidence for its date.',
-  health:
-    'Registry updates · Estimated or actual enrollment. Status does not establish treatment outcomes.',
-  robotics: 'cs.RO · Includes cross-listed papers and unreviewed preprints.',
-  search: 'Search across the current catalogs and selected history.',
-  saved: 'Bookmarks stay in this browser. Filter by topic or search your saved records.',
-}
-function sourcePage() {
-  const lines = [
-    [
-      'Open LLM Leaderboard v2 · Archive',
-      'https://huggingface.co/datasets/open-llm-leaderboard/contents/tree/9c09a7cae43334062a82cb164f2ef255013dafa2',
-      'March 2025 snapshot. Includes unflagged, named publisher/model entries marked Official Providers, original weights, bfloat16 and complete scores. The average and six normalized scores are from the leaderboard. Higher scores indicate better performance on that specific suite. Parameter counts are in billions.',
-    ],
-    [
-      'Score normalization',
-      'https://huggingface.co/docs/leaderboards/open_llm_leaderboard/normalization',
-      'The suite accounts for random guessing where applicable. Rankings only cover the indexed sample. The price plot uses a log(1+x) horizontal scale. Histograms exclude unknown values.',
-    ],
-    [
-      'Hugging Face',
-      'https://huggingface.co/docs/hub/models-download-stats',
-      'Rankings cover 100 public repositories. Downloads are rolling counts and can include repeat requests. Repository creation can precede or follow release.',
-    ],
-    [
-      'OpenRouter',
-      'https://openrouter.ai/api/v1/models',
-      'Catalog prompt and completion prices are converted to USD per million tokens. Listings can overlap with Hugging Face. Compare within one catalog at a time.',
-    ],
-    [
-      'ClinicalTrials.gov',
-      'https://clinicaltrials.gov/data-api/about-api',
-      'The latest 50 study updates include registry status, sponsor, phase and available country data. A posted update may describe an earlier change.',
-    ],
-    [
-      'arXiv',
-      'https://arxiv.org/list/cs.RO/recent',
-      'The robotics catalog includes cross-listed papers. The primary subject can be outside robotics. Open a record for full author names and a direct PDF.',
-    ],
-    [
-      'AI history',
-      '/ai?set=history',
-      'A curated selection of published milestones. Dates reflect events or source publication, as described in each record. This is an incomplete historical sample.',
-    ],
-  ]
-  return `<div class="sources"><h1>Sources</h1><p>Each section checks its own source. A dated snapshot remains available when a refresh fails. Cross-topic search uses the bundled snapshots. Saved records can include older copies.</p>${lines.map(([name, u, text]) => `<section><a href="${u}">${name} →</a><p>${text}</p></section>`).join('')}</div>`
-}
-function controls() {
-  const rows = records()
-  const groups = unique(
-    rows.map((r) => (multi ? catalogs[r.key][0] : r.group || r.tag || r.organization)),
-  )
-  const second = unique(rows.flatMap((r) => r.countries || r.authors || []))
-  const title = multi
-    ? 'All catalogs'
-    : k === 'hub'
-      ? 'All tasks'
-      : k === 'bench'
-        ? 'All architectures'
-        : k === 'api'
-          ? 'All modalities'
-          : k === 'health'
-            ? 'All statuses'
-            : k === 'robotics'
-              ? 'All subjects'
-              : 'All organizations'
-  const placeholder =
-    {
-      health: 'Study, condition, sponsor or NCT ID',
-      robotics: 'Title, author or arXiv ID',
-      bench: 'Model or architecture',
-      history: 'Company, event or date',
-      search: 'Search models, trials and papers',
-      saved: 'Search saved records',
-    }[k] || 'Model or publisher'
-  return `<div id="visuals"></div><div class="controls">
- ${k === 'bench' ? '<select id="metric" aria-label="Rank by"><option value="">Average score</option>' + opts(metrics, metrics[metric]) + '</select>' : ''}
- <input id="q" type="search" maxlength="180" aria-label="Search" placeholder="${placeholder}" value="${h(query)}">
- <select id="group" aria-label="${title}"><option value="">${title}</option>${opts(groups, filter)}</select>
- ${!multi && second.length ? `<select id="extra" aria-label="Secondary filter"><option value="">${k === 'health' ? 'All countries' : 'All authors'}</option>${opts(second, extra)}</select>` : ''}
- ${k === 'history' ? `<label>From <input type="date" id="since" value="${h(since)}"></label><label>To <input type="date" id="until" value="${h(until)}"></label>` : ''}
- <button class="btn" id="reset">Reset</button><button class="btn end" id="export">Export JSON ↓</button></div>
- <div class="line"><span class="note">${descriptions[k]}</span><span id="total" class="meta" aria-live="polite"></span></div><div id="result"></div>`
-}
-function tabs() {
-  if (section !== 'ai') return ''
-  return `<div class="tabs">${['hub', 'bench', 'api', 'history'].map((x) => link('ai', { set: x }, catalogs[x][0], k === x && !view && !org)).join('')}
- ${['publishers', 'compare'].map((x) => link('ai', { view: x, set: aiTable ? k : 'hub' }, x === 'compare' ? 'Compare' : 'Publishers', view === x)).join('')}</div>
- ${view ? `<div class="line">${link('ai', { view, set: 'hub' }, 'Hugging Face', k === 'hub')}${link('ai', { view, set: 'api' }, 'OpenRouter', k === 'api')}${link('ai', { view, set: 'bench' }, 'Benchmarks', k === 'bench')}</div>` : ''}`
-}
-function render() {
-  const focused = document.activeElement,
-    caret = focused?.selectionStart
-  const title =
-    org ||
-    (section === 'ai'
-      ? view === 'compare'
-        ? 'Compare models'
-        : view === 'publishers'
-          ? 'Publishers'
-          : k === 'hub'
-            ? 'AI models'
-            : catalogs[k][0]
-      : titles[section])
-  const back =
-    (focusID || org) && !multi
-      ? link(section, { set: k }, catalogs[k][0])
-      : '<a href="/">Research index</a>'
-  const state =
-    (focusID && book.has(k + ':' + focusID) && !records().some((r) => String(r.id) === focusID)
-      ? 'Saved copy · ' + (book.get(k + ':' + focusID)?.retrieved?.slice(0, 10) || 'date unavailable')
-      : '') ||
-    states.get(k) ||
-    (multi
-      ? 'Latest snapshot · ' +
-        [...data.values()]
-          .map((rs) => rs[0]?.retrieved || '')
-          .sort()
-          .at(-1)
-          ?.slice(0, 10)
-      : '')
-  const warning = multi && states.size < sets.length ? 'Some catalogs are unavailable.' : ''
-  const heading = `<div class="eyebrow">${back}</div><div class="bar">${focusID ? '' : '<h1>' + h(title) + '</h1>'}<span class="meta">${h(state)}</span></div>`
-  const panel = focusID
-    ? detail()
-    : view === 'compare'
-      ? comparison()
-      : view === 'publishers'
-        ? publishers()
-        : controls()
-  main.innerHTML =
-    heading +
-    (warning || storageNotice ? '<p class="warning">' + h(storageNotice || warning) + '</p>' : '') +
-    (focusID ? '' : tabs()) +
-    panel
-  if ($('#result')) results()
-  if (focused?.id === 'q' && $('#q')) {
-    $('#q').focus({ preventScroll: true })
-    $('#q').setSelectionRange(caret, caret)
-  }
-}
-function changeQuery() {
-  page = 0
-  saveFilters()
-  results()
-}
-main.oninput = (e) => {
-  if (e.target.id === 'q') {
-    query = e.target.value
-    changeQuery()
-  }
-}
-main.onchange = (e) => {
-  const t = e.target
-  if (t.hasAttribute('data-choice')) {
-    picks[t.dataset.choice] = t.value
-    history.replaceState(null, '', url('ai', { view, set: k, left: picks[0], right: picks[1] }))
-    render()
-    return
-  }
-  if (!$('#result')) return
-  if (t.id === 'metric') {
-    metric = metrics.indexOf(t.value)
-    sort = metric === -1 ? 'avg' : 's' + metric
-    sign = -1
-  }
-  filter = $('#group').value
-  extra = $('#extra')?.value || ''
-  since = $('#since')?.value || ''
-  until = $('#until')?.value || ''
-  page = 0
-  saveFilters()
-  results()
-}
-main.onclick = (e) => {
-  const button = e.target.closest('button')
-  if (!button) return
-  const d = button.dataset
-  if (d.scope) {
-    filter = filter === catalogs[d.scope][0] ? '' : catalogs[d.scope][0]
-    $('#group').value = filter
-    changeQuery()
-    return
-  }
-  if (button.id === 'cite') {
-    const row = records().find((r) => String(r.id) === focusID) || book.get(k + ':' + focusID)
-    navigator.clipboard
-      .writeText(citation(row, original(row)))
-      .then(() => toast('Reference copied'))
-      .catch(() => toast('Clipboard unavailable'))
-  } else if (d.save) {
-    if (book.has(d.save)) book.delete(d.save)
-    else {
-      const row = (section ? records() : allRows()).find((x) => idOf(x) === d.save)
-      if (row) book.set(d.save, row)
-    }
-    try {
-      localStorage.setItem('redbrowser.saved.2', JSON.stringify([...book]))
-    } catch {
-      storageNotice = 'Saved for this session only.'
-    }
-    countSaved()
-    toast(storageNotice || (book.has(d.save) ? 'Saved on this device' : 'Removed from Saved'))
-    if (section) render()
-    else updates()
-    Array.from(main.querySelectorAll('[data-save]'))
-      .find((b) => b.dataset.save === d.save)
-      ?.focus({ preventScroll: true })
-  } else if (d.sort) {
-    sign = sort === d.sort ? -sign : ['input', 'output', 'name', 'tag'].includes(d.sort) ? 1 : -1
-    sort = d.sort
-    if (k === 'bench' && (d.sort === 'avg' || d.sort.startsWith('s'))) {
-      metric = d.sort === 'avg' ? -1 : Number(d.sort[1])
-      $('#metric').value = metrics[metric] || ''
-    }
-    page = 0
-    saveFilters()
-    results()
-  } else if (d.page) {
-    page += Number(d.page)
-    results()
-    saveFilters()
-    $('.controls').scrollIntoView()
-  } else if (button.id === 'reset') {
-    query = filter = extra = since = until = ''
-    metric = -1
-    page = 0
-    sort = k === 'hub' ? 'downloads' : k === 'api' ? 'day' : k === 'bench' ? 'avg' : 'date'
-    sign = -1
-    render()
-    changeQuery()
-  } else if (button.id === 'export') {
-    const a = document.createElement('a')
-    const records = filtered().map((r) => ({ ...r, source: original(r) }))
-    a.href = URL.createObjectURL(
-      new Blob([JSON.stringify({ records }, null, 2)], { type: 'application/json' }),
-    )
-    a.download = 'redbrowser-' + k + '.json'
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000)
-  }
-}
-async function load(key, live = false) {
-  const response = await fetch(live ? '/api/catalog?source=' + key : '/' + key + '.json', {
-    signal: AbortSignal.timeout(15000),
-  })
-  if (!response.ok) throw Error('Unavailable')
-  const payload = await response.json()
-  const rows = key === 'history' ? payload : payload.rows
-  if (!Array.isArray(rows) || !rows.length || rows.length < (data.get(key)?.length || 0) * 0.8)
-    throw Error('Incomplete')
-  const at = key === 'history' ? null : payload.at
-  if (
-    live &&
-    focusID &&
-    data.get(key)?.some((r) => String(r.id) === focusID) &&
-    !rows.some((r) => String(r.id) === focusID)
-  )
-    throw Error('Record outside refreshed sample')
-  if (live && at < data.get(key)?.[0]?.retrieved) throw Error('Stale')
-  data.set(
-    key,
-    rows.map((r) => ({ ...r, key, retrieved: at })),
-  )
-  states.set(
-    key,
-    catalogs[key][1] +
-      (at ? ' · ' + at.slice(0, 16).replace('T', ' ') + ' UTC · ' + (live ? 'API' : 'snapshot') : ''),
-  )
-}
-let feedField = 'all',
-  feedLimit = 6
-const allRows = () => sets.flatMap((key) => data.get(key) || [])
-const recordDates = {
-  hub: 'Repository created',
-  api: 'API listing',
-  health: 'Study updated',
-  robotics: 'Paper submitted',
-}
-function updates() {
-  const rows = recent(allRows(), feedField)
-  $('#feed').innerHTML =
-    rows
-      .slice(0, feedLimit)
-      .map(
-        (r) => `<article class="item">
-    <time class="date">${h(day(r))}</time>
-    <span class="badge">${h(recordDates[r.key])}</span>
-    <div><h3><a href="${target(r)}">${h(label(r))}</a></h3><small>${h(by(r))} · ${h(catalogs[r.key][1])}</small></div>
-    ${saveButton(r)}</article>`,
-      )
-      .join('') ||
-    '<p class="blank">No indexed updates in this section. Check the source page for coverage.</p>'
-  $('#more').hidden = rows.length <= feedLimit
-}
-function directory() {
-  const dates = allRows()
-    .filter((r) => r.key !== 'bench')
-    .map((r) => r.retrieved?.slice(0, 10))
-    .filter(Boolean)
-    .sort()
-  $('#coverage').textContent = allRows().length.toLocaleString('en-US') + ' records'
-  $('#asof').textContent =
-    states.size < sets.length
-      ? 'Partial index'
-      : dates[0] === dates.at(-1)
-        ? new Date(dates[0]).toLocaleDateString('en-GB', {
-            day: 'numeric',
-            month: 'short',
-            year: 'numeric',
-            timeZone: 'UTC',
-          })
-        : 'View snapshot dates'
-  directoryVisuals()
-  $('.latest .filters').onclick = (e) => {
-    if (!e.target.dataset.field) return
-    feedField = e.target.dataset.field
-    feedLimit = 6
-    for (const button of document.querySelectorAll('.latest .filters button'))
-      button.setAttribute('aria-pressed', button === e.target)
-    updates()
-  }
-  $('#more').onclick = () => {
-    feedLimit += 6
-    updates()
-  }
-  updates()
-}
-function countSaved() {
-  $('#count').textContent = book.size
-  $('#count').hidden = !book.size
-}
-let messageTimer
-function toast(text) {
-  clearTimeout(messageTimer)
-  $('#message').textContent = text
-  $('#message').hidden = false
-  messageTimer = setTimeout(() => {
-    $('#message').hidden = true
-  }, 3000)
-}
-const finder = $('#finder'),
-  search = finder.querySelector('input')
-const suggestions = $('.suggestions')
-let snapshots
-function bundled() {
-  return (snapshots ??= Promise.allSettled(sets.map((key) => (data.has(key) ? null : load(key)))))
-}
-function suggest() {
-  const q = search.value.trim()
-  const rows = q ? lookup(allRows(), q) : recent(allRows(), 'all')
-  suggestions.innerHTML =
-    `<div class="kicker">${q ? rows.length + ' matches' : 'Latest records'}</div>` +
-    rows
-      .slice(0, 6)
-      .map(
-        (r) =>
-          `<a href="${target(r)}"><span>${h(label(r))}</span><small>${h(catalogs[r.key][0])}</small></a>`,
-      )
-      .join('')
-  if (!rows.length) suggestions.innerHTML += '<p>Try a different name, author or keyword.</p>'
-  $('.all').href = q ? url('search', { q }) : '/search'
-}
-async function openSearch() {
-  if (!finder.open) finder.showModal()
-  search.focus()
-  search.select()
-  suggestions.textContent = 'Searching catalogs…'
-  await bundled()
-  suggest()
-}
-search.oninput = suggest
-finder.onclick = (e) => {
-  if (e.target === finder || e.target.id === 'close') finder.close()
-}
-$('.utils a').onclick = (e) => {
-  if (e.ctrlKey || e.metaKey || e.shiftKey) return
-  e.preventDefault()
-  openSearch()
-}
-document.addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-    e.preventDefault()
-    openSearch()
-  } else if (
-    e.key === '/' &&
-    !e.ctrlKey &&
-    !e.metaKey &&
-    !e.altKey &&
-    !e.target.matches('input,select,textarea,[contenteditable]')
-  ) {
-    e.preventDefault()
-    const input = $('.query input') || $('#q')
-    if (!finder.open && input) input.focus()
-    else openSearch()
-  }
-})
-countSaved()
-function saveFilters() {
-  const next = new URL(location.href)
-  for (const [key, val] of Object.entries({
-    q: query,
-    metric: metrics[metric],
-    filter,
-    extra,
-    since,
-    until,
-    page: page ? String(page + 1) : '',
-    sort: aiTable ? sort : '',
-    dir: aiTable ? String(sign) : '',
-  })) {
-    if (val) next.searchParams.set(key, val)
-    else next.searchParams.delete(key)
-  }
-  history.replaceState(null, '', next)
-}
+  icon,
+  brand,
+  h,
+  fmt,
+  compact,
+  nf,
+  date,
+  usd,
+  path,
+  target,
+  choices,
+  dot,
+  palette,
+} from './ui.js'
+import { lookup, estimate, citation } from './indexing.js'
+import {
+  suites,
+  archive,
+  keys,
+  names,
+  index,
+  ordered,
+  distribution,
+  ref,
+  feedback,
+  recommend,
+} from './insights.js'
+import { frontier, radar, radarSuites, bars, ring, scatter, spark, labs } from './charts.js'
 
-async function start() {
-  if (!section) {
-    await bundled()
-    directory()
-    return
-  }
-  if (section === 'sources') {
-    main.innerHTML = sourcePage()
-    return
-  }
-  if (multi) {
-    await bundled()
-    render()
-    if (section === 'search' && !query) $('#q').focus()
-    return
-  }
+const $ = (s) => document.querySelector(s)
+const main = $('main'),
+  modal = $('#modal')
+const sections = [
+  [
+    ['', 'Overview', 'overview'],
+    ['models', 'Model explorer', 'models'],
+    ['benchmarks', 'Benchmarks', 'benchmarks'],
+    ['compare', 'Compare', 'compare'],
+    ['pricing', 'API pricing', 'pricing'],
+  ],
+  [
+    ['releases', 'New releases', 'releases'],
+    ['publishers', 'Publishers', 'publishers'],
+    ['timeline', 'AI timeline', 'timeline'],
+  ],
+  [
+    ['personal', 'For you', 'personal'],
+    ['saved', 'Saved', 'saved'],
+  ],
+]
+const titles = Object.fromEntries(sections.flat().map(([p, t]) => [p, t]))
+Object.assign(titles, { '': 'AI overview', sources: 'Data sources', search: 'Search', ai: 'AI catalog' })
+const compactChart = matchMedia('(max-width:600px)')
+let pack,
+  bench,
+  historyRows,
+  data,
+  all = [],
+  byId,
+  section,
+  params,
+  rows = [],
+  listKey,
+  sort,
+  asc,
+  currentPage = 1,
+  filter = '',
+  search = '',
+  metric = -1
+let years = 2,
+  hidden = [],
+  sourceState = 'Checking',
+  lastChecked = '',
+  busy = false,
+  noticeTimer,
+  volumes = [1000000, 250000],
+  show = 20
+const read = (key, fallback) => {
   try {
-    await load(k)
-    render()
-  } catch {}
-  if (!['bench', 'history'].includes(k)) {
-    try {
-      await load(k, true)
-    } catch {
-      if (states.has(k)) states.set(k, states.get(k) + ' · offline copy')
-    }
+    return JSON.parse(localStorage.getItem(key)) ?? fallback
+  } catch {
+    return fallback
   }
-  if (!data.has(k)) throw Error()
-  render()
 }
-start().catch((error) => {
-  console.error(error.stack)
-  main.innerHTML = '<p class="warning">Could not open this catalog. Reload to retry.</p>'
-})
-function directoryVisuals() {
-  for (const [field, key, title] of [
-    ['ai', 'hub', 'ranked models'],
-    ['health', 'health', 'clinical studies'],
-    ['robotics', 'robotics', 'papers'],
-  ]) {
-    const rows = data.get(key) || []
-    const el = $('#mini-' + field)
-    if (!rows.length) {
-      el.textContent = 'Snapshot unavailable'
-      continue
-    }
-    const counts = groups(rows, (r) => (field === 'ai' ? r.tag : r.group)).slice(0, 6)
-    const name =
-      field === 'ai' ? 'Model tasks' : field === 'health' ? 'Registry status' : 'Primary subjects'
-    const glyph = counts
-      .map(
-        ([k, n]) =>
-          '<b style="height:' +
-          Math.max(2, (19 * n) / counts[0][1]) +
-          'px" title="' +
-          h(k) +
-          ' · ' +
-          n +
-          '"></b>',
-      )
-      .join('')
-    el.innerHTML =
-      '<span>' +
-      rows.length +
-      ' ' +
-      title +
-      '</span><span class="spark" aria-label="' +
-      name +
-      '" title="' +
-      name +
-      '">' +
-      glyph +
-      '</span>'
+const write = (key, value) => {
+  try {
+    localStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    toast('Storage unavailable. Changes will last only in this tab.')
   }
-  const show = (key) => {
-    const rows = data.get(key) || []
-    const path = ['bench', 'api'].includes(key) ? 'ai?set=' + key : key
-    $('#overview').innerHTML = rows.length
-      ? charts(key, rows) +
-        '<div class="chartnote"><small>' +
-        h(catalogs[key][1]) +
-        ' · ' +
-        h(rows[0].retrieved?.slice(0, 10)) +
-        (key === 'bench' ? ' archive' : ' snapshot') +
-        '</small><a href="/' +
-        path +
-        '">Explore ' +
-        h(catalogs[key][0]) +
-        ' →</a></div>'
-      : '<p class="warning">Snapshot unavailable.</p>'
-    for (const b of document.querySelectorAll('[data-chart]'))
-      b.setAttribute('aria-pressed', b.dataset.chart === key)
-  }
-  $('.explorer .filters').onclick = (e) => {
-    if (e.target.dataset.chart) show(e.target.dataset.chart)
-  }
-  show('bench')
 }
-let volumes = [1000000, 250000]
-function calculator(selected) {
-  return (
-    '<section class="calculator"><h3>Token cost</h3><div class="line">' +
-    ['Input tokens', 'Output tokens']
+let book = new Map(),
+  votes = read('rb.preference.1', [])
+try {
+  const stored = read('redbrowser.saved.2', null)
+  book = new Map(stored || read('rb1', []).map((id) => [id, null]))
+} catch {}
+if (
+  !Array.isArray(votes) ||
+  votes.some((v) => !v || !Array.isArray(v.features) || !v.features.every((f) => typeof f === 'string'))
+)
+  votes = []
+const saved = () =>
+  [...book]
+    .reverse()
+    .filter(([id]) => keys.includes(id.split(':')[0]))
+    .map(([id, r]) => byId.get(id) || r)
+    .filter((r) => r && keys.includes(r.key))
+function toast(msg) {
+  clearTimeout(noticeTimer)
+  $('#toast').hidden = false
+  $('#toast').textContent = msg
+  noticeTimer = setTimeout(() => ($('#toast').hidden = true), 3100)
+}
+function showDialog(html) {
+  modal.innerHTML =
+    '<button class="icon dismiss" data-close aria-label="Close">' + icon('close') + '</button>' + html
+  if (!modal.open) modal.showModal()
+  modal.scrollTop = 0
+}
+const button = (action, label, glyph, cls = 'icon') =>
+  '<button class="' +
+  cls +
+  '" ' +
+  action +
+  ' aria-label="' +
+  h(label) +
+  '" title="' +
+  h(label) +
+  '">' +
+  icon(glyph) +
+  '</button>'
+const select = (id, label, list, value) =>
+  '<select id="' + id + '" aria-label="' + label + '">' + choices(list, value) + '</select>'
+const rowTitle = (r) => (r.key === 'runs' ? r.model || r.name : r.name)
+const original = (r) =>
+  r.key === 'history'
+    ? r.source
+    : r.key === 'eci'
+      ? 'https://epoch.ai/eci'
+      : r.key === 'runs'
+        ? 'https://epoch.ai/benchmarks'
+        : (r.key === 'api' ? 'https://openrouter.ai/' : 'https://huggingface.co/') +
+          r.id.split('/').map(encodeURIComponent).join('/')
+const nav = (p, n, i) =>
+  '<a href="/' +
+  p +
+  '" class="' +
+  (section === p ? 'active' : '') +
+  '" ' +
+  (section === p ? 'aria-current="page"' : '') +
+  ' title="' +
+  n +
+  '">' +
+  icon(i, 19) +
+  '<span>' +
+  n +
+  '</span>' +
+  (p === 'saved' ? '<b id="savedCount">' + saved().length + '</b>' : '') +
+  '</a>'
+const mark =
+  '<a href="/" class="brand"><img alt="" width="33" height="33" src="/mark.svg"><strong>RedBrowser</strong></a>'
+function rail() {
+  $('#rail').innerHTML =
+    mark +
+    '<nav>' +
+    sections
       .map(
-        (name, i) =>
-          '<label>' +
-          name +
-          '<input data-amount="' +
-          i +
-          '" type="number" min="0" max="100000000000" step="1" required value="' +
-          volumes[i] +
-          '"></label>',
+        (items, i) =>
+          '<div class="navlabel">' +
+          ['Platform', 'Discover', 'Workspace'][i] +
+          '</div>' +
+          items.map((a) => nav(...a)).join(''),
       )
       .join('') +
-    '</div><div id="estimates">' +
-    costs(selected) +
-    '</div><small>USD · Text tokens only. Extra charges excluded.</small></section>'
+    '</nav><div class="foot">' +
+    nav('sources', 'Data sources', 'sources') +
+    '<button data-collapse>' +
+    icon('sidebar') +
+    '<span>Collapse sidebar</span></button></div>'
+}
+function shell() {
+  document.body.classList.toggle('light', read('rb.light', false))
+  document.body.classList.toggle('mini', read('rb.mini', false))
+  $('header').innerHTML =
+    button('data-menu', 'Open navigation', 'menu', 'icon mobile') +
+    mark +
+    '<button class="find" aria-label="Search all AI data" data-find>' +
+    icon('search', 19) +
+    '<span>Search models, labs, benchmarks…</span><kbd>Ctrl K</kbd></button><div class="end"><a href="/sources" id="status"></a>' +
+    button('data-sync', 'Check for updated data', 'refresh') +
+    '<i class="separator"></i>' +
+    button('data-theme', 'Switch theme', document.body.classList.contains('light') ? 'moon' : 'sun') +
+    '<a class="btn primary compare" href="/compare">' +
+    icon('compare', 16) +
+    'Compare</a></div>'
+  status()
+}
+function status() {
+  if (!$('#status') || !pack) return
+  const age = (Date.now() - Date.parse(pack.at)) / 3600000
+  $('#status').className = age > 48 || sourceState === 'Offline' ? 'old' : ''
+  $('#status').textContent = busy
+    ? 'Checking…'
+    : sourceState === 'Offline'
+      ? 'Offline copy'
+      : age > 48
+        ? 'Older snapshot'
+        : age < 1
+          ? 'Updated <1h ago'
+          : 'Updated ' + Math.floor(age) + 'h ago'
+  $('#status').title = pack.at
+  $('[data-sync]').classList.toggle('spin', busy)
+}
+async function json(url) {
+  const res = await fetch(url, { signal: AbortSignal.timeout(14000) })
+  if (!res.ok) throw Error('Unavailable')
+  return res.json()
+}
+function build(p) {
+  pack = p
+  data = index(pack, bench, historyRows)
+  all = keys.flatMap((k) => data[k])
+  byId = new Map(all.map((r) => [ref(r), r]))
+}
+async function sync(manual = false) {
+  if (busy || !pack) return
+  busy = true
+  status()
+  try {
+    const next = await json('/api/catalog?source=all')
+    const fresh = next.version === 1 && next.at > pack.at
+    if (fresh) {
+      build(next)
+      if (!modal.open) render()
+      else modal.addEventListener('close', render, { once: true })
+    }
+    sourceState = 'Checked'
+    lastChecked = new Date().toLocaleTimeString()
+    if (manual) toast(fresh ? 'New data loaded' : 'You have the latest published data.')
+  } catch {
+    sourceState = 'Offline'
+    if (manual) toast('Refresh unavailable. Showing the last validated snapshot.')
+  } finally {
+    busy = false
+    status()
+    if (section === 'sources') render()
+  }
+}
+function go(to, replace = false) {
+  if (modal.open) modal.close()
+  menu(false)
+  history[replace ? 'replaceState' : 'pushState'](null, '', to)
+  render()
+  window.scrollTo(0, 0)
+}
+function menu(open) {
+  document.body.classList.toggle('drawer', open)
+  $('#veil').hidden = !open
+  $('#desk').inert = open
+  $('[data-menu]')?.setAttribute('aria-expanded', String(open))
+  if (open) $('#rail a').focus()
+}
+matchMedia('(min-width:1051px)').addEventListener('change', () => menu(false))
+const save = (r) =>
+  '<button class="icon bookmark" data-save="' +
+  h(ref(r)) +
+  '" aria-label="' +
+  (book.has(ref(r)) ? 'Unsave ' : 'Save ') +
+  h(rowTitle(r)) +
+  '" aria-pressed="' +
+  book.has(ref(r)) +
+  '">' +
+  icon('saved', 17) +
+  '</button>'
+function toggle(id) {
+  const r = byId.get(id) || book.get(id)
+  if (!r) return
+  const removing = book.has(id)
+  if (removing) book.delete(id)
+  else book.set(id, r)
+  toast(removing ? 'Removed from Saved' : 'Saved on this device')
+  write('redbrowser.saved.2', [...book])
+  $('#savedCount').textContent = saved().length
+  document.querySelectorAll('[data-save]').forEach((b) => {
+    if (b.dataset.save === id) {
+      b.setAttribute('aria-pressed', String(!removing))
+      b.setAttribute('aria-label', (removing ? 'Save ' : 'Unsave ') + rowTitle(r))
+    }
+  })
+  if (section === 'saved') {
+    rows = saved()
+    paint()
+  }
+}
+const nameCell = (r, sub) =>
+  '<a href="' +
+  target(r) +
+  '" class="model">' +
+  brand(r.org) +
+  '<span><strong>' +
+  h(rowTitle(r)) +
+  '</strong>' +
+  (sub ? '<small>' + h(sub) + '</small>' : '') +
+  '</span></a>'
+const action = (r) =>
+  '<a title="Compare" aria-label="Compare ' +
+  h(r.name) +
+  '" href="' +
+  h(path('compare', { set: r.key, left: r.id })) +
+  '" class="icon">' +
+  icon('compare', 16) +
+  '</a>'
+const actionCell = (r) =>
+  '<div class="actions">' +
+  (['eci', 'api', 'hub', 'bench'].includes(r.key) ? action(r) : '') +
+  save(r) +
+  '</div>'
+const title = (label, side = '') => '<div class="title"><h1>' + h(label) + '</h1>' + side + '</div>'
+const pill = (v, kind = '') => '<span class="pill ' + kind + '">' + h(v) + '</span>'
+const tabs = (links, which) =>
+  '<div class="segment">' +
+  links
+    .map(
+      ([k, text, url]) =>
+        '<a class="' + (k === which ? 'on' : '') + '" href="' + h(url) + '">' + text + '</a>',
+    )
+    .join('') +
+  '</div>'
+const compareUrl = (key) => path('compare', { set: key })
+const help = (id, label) => button('data-help="' + id + '"', label, 'info', 'hint')
+const sectionLink = {
+  hub: '/models',
+  api: '/pricing',
+  bench: '/benchmarks?set=bench',
+  eci: '/benchmarks',
+  runs: '/benchmarks?set=runs',
+  history: '/timeline',
+}
+const resetList = () => {
+  sort = params.get('sort') || ''
+  asc = params.get('dir') === 'up'
+  search = params.get('q') || ''
+  filter = params.get('filter') || ''
+  currentPage = Math.max(1, parseInt(params.get('page')) || 1)
+  metric = archive.indexOf(params.get('metric'))
+  show = section === '' ? 8 : 20
+}
+function render() {
+  section = location.pathname.slice(1)
+  params = new URLSearchParams(location.search)
+  if (section === 'ai' && !params.has('id')) {
+    const set = params.get('set') || 'hub'
+    const url = new URL(
+      params.get('view') === 'compare'
+        ? '/compare'
+        : params.get('view') === 'publishers'
+          ? '/publishers'
+          : Object.hasOwn(sectionLink, set)
+            ? sectionLink[set]
+            : '/models',
+      location.origin,
+    )
+    for (const [k, v] of params) url.searchParams.set(k, v)
+    history.replaceState(null, '', url)
+    section = url.pathname.slice(1)
+    params = url.searchParams
+  }
+  rail()
+  resetList()
+  document.title = (titles[section] || 'AI overview') + ' · RedBrowser'
+  if (section === 'ai') return detail()
+  if (section === 'sources') return sources()
+  if (section === 'personal') return personal()
+  if (section === 'compare') return compare()
+  if (section === 'publishers') return publishers()
+  if (!section) return dashboard()
+  const key = {
+    models: 'hub',
+    benchmarks: ['runs', 'bench'].includes(params.get('set')) ? params.get('set') : 'eci',
+    pricing: 'api',
+    releases: 'new',
+    saved: 'saved',
+    timeline: 'history',
+    search: 'search',
+  }[section]
+  if (!key) return go('/', true)
+  listKey = key
+  rows =
+    key === 'search'
+      ? all
+      : key === 'saved'
+        ? saved()
+        : key === 'new'
+          ? [...data.eci, ...data.api].sort((a, b) => b.day.localeCompare(a.day))
+          : data[key]
+  if (params.get('org')) rows = rows.filter((r) => r.org === params.get('org'))
+  if (key === 'runs' && !filter) filter = suites[0]
+  if (key === 'bench' && !sort && metric >= 0) sort = 'test' + metric
+  let top = ''
+  if (section === 'benchmarks')
+    top = tabs(
+      [
+        ['eci', 'ECI rankings', '/benchmarks'],
+        ['runs', 'Test scores', '/benchmarks?set=runs'],
+        ['bench', 'Open LLM v2 · Archive', '/benchmarks?set=bench'],
+      ],
+      key,
+    )
+  const extra =
+    key === 'api'
+      ? '<a class="btn" href="/compare?set=api">' + icon('pricing') + 'Cost calculator</a>'
+      : ''
+  main.innerHTML =
+    title(params.get('org') || titles[section], top || extra) +
+    '<div id="graphs"></div><section class="panel listing">' +
+    toolbar(key) +
+    '<div id="results"></div></section>'
+  paint()
+  if (key === 'search' && !search) $('#q').focus()
+}
+compactChart.addEventListener('change', () => {
+  if ($('#front'))
+    $('#front').innerHTML = frontier(data.eci, pack.at, years, hidden, compactChart.matches)
+})
+function dashboard() {
+  const cards = [
+    ['hub', 'HF models', 'models', nf(data.hub.length), 'Top repositories by rolling downloads'],
+    ['api', 'API listings', 'code', nf(data.api.length), 'OpenRouter model IDs'],
+    ['runs', 'Benchmark runs', 'benchmarks', nf(data.runs.length), 'Evaluations across ten test suites'],
+    ['eci', 'Highest ECI', 'rankings', fmt(data.eci[0].avg, 2), 'Highest Epoch Capabilities Index'],
+  ]
+  const metrics = cards
+    .map(
+      ([key, label, glyph, n, desc], i) =>
+        '<a class="panel stat" style="--color:' +
+        palette[i] +
+        '" href="' +
+        sectionLink[key] +
+        '" title="' +
+        desc +
+        '"><span>' +
+        icon(glyph, 17) +
+        label +
+        '</span><div><strong>' +
+        n +
+        '</strong>' +
+        spark(data[key], pack.at, i) +
+        '</div></a>',
+    )
+    .join('')
+  const best = data.eci.filter((r) => radarSuites.every((k) => Number.isFinite(r.tests[k])))
+  const second = best.find((r) => r.org !== best[0]?.org)
+  const right = second ? radar([best[0], second], true) : ring('Model access', data.eci, 'tag')
+  listKey = 'eci'
+  rows = data.eci
+  main.innerHTML =
+    title(
+      'AI overview',
+      '<a class="asof" href="/sources">' + icon('calendar', 16) + date(pack.at) + '</a>',
+    ) +
+    '<div class="stats">' +
+    metrics +
+    '</div><div class="split feature"><div id="front">' +
+    frontier(data.eci, pack.at, years, hidden, compactChart.matches) +
+    '</div>' +
+    right +
+    '</div>' +
+    '<section class="panel listing"><div class="row listhead"><h2>Model leaderboard</h2><div class="end"><div id="leaders" class="segment">' +
+    [
+      ['', 'All'],
+      ['Open weights', 'Open'],
+      ['Closed weights', 'Closed'],
+    ]
+      .map(
+        ([key, n]) =>
+          '<button data-weight="' + key + '" aria-pressed="' + (filter === key) + '">' + n + '</button>',
+      )
+      .join('') +
+    '</div><a class="view" href="/benchmarks">View all ' +
+    icon('arrow', 15) +
+    '</a></div></div><div id="results"></div></section>'
+  paint()
+}
+function toolbar(k) {
+  const cats = ['search', 'saved', 'new'].includes(k)
+  const opts = cats
+    ? (k === 'new' ? ['eci', 'api'] : keys).map((x) => [x, names[x]])
+    : k === 'runs'
+      ? suites
+      : distribution(rows, 'tag')
+          .map(([t]) => t)
+          .sort()
+  return (
+    '<div class="toolbar"><label>' +
+    icon('search', 17) +
+    '<input type="search" maxlength="140" autocomplete="off" id="q" placeholder="Search ' +
+    (k === 'search' ? 'all records' : h(titles[section].toLowerCase())) +
+    '…" value="' +
+    h(search) +
+    '" aria-label="Search records"></label>' +
+    (k === 'bench' ? select('metric', 'Metric', [['', 'Average'], ...archive], archive[metric]) : '') +
+    select(
+      'group',
+      'Filter records',
+      k === 'runs'
+        ? opts
+        : [
+            [
+              '',
+              cats
+                ? 'All catalogs'
+                : k === 'hub'
+                  ? 'All tasks'
+                  : k === 'api'
+                    ? 'All modalities'
+                    : k === 'eci'
+                      ? 'All access'
+                      : 'All categories',
+            ],
+            ...opts,
+          ],
+      filter,
+    ) +
+    '<button class="btn" data-reset>Reset</button><button class="btn" data-export>' +
+    icon('download', 15) +
+    'Export</button></div>'
   )
 }
-function costs(selected) {
-  const values = selected.map((r) => estimate(r, ...volumes))
-  const max = Math.max(...values.filter(Number.isFinite), 0.0000001)
-  return selected
+const score = (v, max = 100) =>
+  v == null
+    ? '—'
+    : '<span class="meter" title="' +
+      h(v) +
+      '"><i><b style="width:' +
+      Math.min(100, (100 * v) / max) +
+      '%"></b></i>' +
+      fmt(v, 2) +
+      '</span>'
+const types = {
+  eci: 'ECI',
+  api: 'API listing',
+  runs: 'Test',
+  hub: 'Repository',
+  bench: 'Open LLM',
+  history: 'Milestone',
+}
+function fields(key) {
+  const cols = {
+    eci: [
+      ['avg', 'ECI score', (r) => score(r.avg, Math.max(180, data.eci[0].avg))],
+      ['gpqa', 'GPQA', (r) => (r.gpqa == null ? '—' : fmt(r.gpqa) + '%')],
+      ['aime', 'AIME', (r) => (r.aime == null ? '—' : fmt(r.aime) + '%')],
+      [
+        'tag',
+        'Access',
+        (r) => pill(r.tag.replace(' weights', ''), r.tag === 'Open weights' ? 'open' : ''),
+      ],
+      ['day', 'Released', (r) => date(r.day)],
+    ],
+    runs: [
+      ['score', 'Mean score', (r) => score(r.score)],
+      ['name', 'Version', (r) => h(r.name)],
+      ['day', 'Released', (r) => date(r.day)],
+    ],
+    hub: [
+      ['downloads', 'Downloads · 30d', (r) => nf(r.downloads)],
+      ['likes', 'Likes', (r) => nf(r.likes)],
+      ['tag', 'Task', (r) => h(r.tag)],
+      ['license', 'License', (r) => h(r.license)],
+      ['day', 'Created', (r) => date(r.day)],
+    ],
+    api: [
+      ['input', 'Input / 1M', (r) => usd(r.input)],
+      ['output', 'Output / 1M', (r) => usd(r.output)],
+      ['context', 'Context', (r) => compact(r.context)],
+      ['tag', 'Modality', (r) => h(r.tag)],
+      ['day', 'Listed', (r) => date(r.day)],
+    ],
+    history: [
+      ['day', 'Event date', (r) => date(r.day)],
+      ['tag', 'Scope', (r) => h(r.tag)],
+    ],
+    bench: [
+      ['avg', 'Average', (r) => score(r.avg)],
+      ['params', 'Size · B', (r) => nf(r.params)],
+      ...archive.map((m, i) => [
+        'test' + i,
+        m,
+        (r) =>
+          '<span class="heat" style="--alpha:' + r.scores[i] / 155 + '">' + fmt(r.scores[i]) + '</span>',
+      ]),
+    ],
+  }
+  if (key === 'bench' && metric >= 0) cols.bench.unshift(cols.bench.splice(2 + metric, 1)[0])
+  return (
+    cols[key] || [
+      ['key', 'Catalog', (r) => pill(types[r.key])],
+      ['tag', 'Category', (r) => h(r.tag)],
+      ['day', 'Date', (r) => date(r.day)],
+    ]
+  )
+}
+function filtered() {
+  const k = listKey
+  const sub = lookup(rows, search).filter(
+    (r) => !filter || (['saved', 'new', 'search'].includes(k) ? r.key : r.tag) === filter,
+  )
+  const by = fields(k)
+    .map(([key]) => key)
+    .concat(k === 'runs' ? 'model' : 'name')
+    .includes(sort)
+    ? sort
+    : { eci: 'avg', runs: 'score', bench: 'avg', api: 'day', history: 'day', hub: 'downloads' }[k]
+  return by ? ordered(sub, by, asc) : sub
+}
+function paint() {
+  const k = listKey,
+    list = filtered(),
+    graph = $('#graphs')
+  if (graph) {
+    const top = (field, caption) =>
+      bars(
+        caption,
+        ordered(list, field)
+          .slice(0, 6)
+          .map((r) => [rowTitle(r), r[field], r]),
+      )
+    let plot = ''
+    if (list.length) {
+      if (k === 'eci') plot = top('avg', 'Top capabilities') + ring('Access mix', list, 'tag')
+      if (k === 'api') plot = scatter(list, 'api') + ring('Modalities', list, 'tag')
+      if (k === 'hub') plot = top('downloads', 'Top downloads · 30 days') + ring('Task mix', list, 'tag')
+      if (k === 'runs') plot = top('score', filter + ' · %') + ring('Evaluations by lab', list, 'org')
+      if (k === 'bench')
+        plot =
+          top(metric < 0 ? 'avg' : 'test' + metric, archive[metric] || 'Average score') +
+          scatter(list, 'bench')
+      if (k === 'new') {
+        const recent = ordered(list, 'day')
+          .slice(0, 100)
+          .map((r) => ({ ...r, key: names[r.key] }))
+        plot = ring('By publisher', recent, 'org') + ring('By source', recent, 'key')
+      }
+    }
+    graph.innerHTML = plot ? '<div class="split">' + plot + '</div>' : ''
+  }
+  const total = Math.max(1, Math.ceil(list.length / show))
+  currentPage = Math.min(total, currentPage)
+  const start = (currentPage - 1) * show
+  const columns = fields(k)
+  const header = (id, label) =>
+    '<th><button data-sort="' +
+    id +
+    '">' +
+    label +
+    ' ' +
+    (sort === id ? (asc ? '↑' : '↓') : '') +
+    '</button></th>'
+  const head =
+    '<thead><tr><th>#</th>' +
+    header(k === 'runs' ? 'model' : 'name', k === 'history' ? 'Milestone' : 'Model') +
+    columns.map(([id, label]) => header(id, label)).join('') +
+    '<th></th></tr></thead>'
+  const body = list
+    .slice(start, start + show)
     .map(
       (r, i) =>
-        '<div class="hbar"><span>' +
+        '<tr><td class="rank">' +
+        (start + i + 1) +
+        '</td><td>' +
+        nameCell(r, r.org) +
+        '</td>' +
+        columns.map(([id, label, fn]) => '<td data-col="' + id + '">' + fn(r) + '</td>').join('') +
+        '<td>' +
+        actionCell(r) +
+        '</td></tr>',
+    )
+    .join('')
+  const nav = section
+    ? '<div class="row pagination"><span>' +
+      nf(list.length) +
+      ' records</span><div class="end">' +
+      button('data-page="-1" ' + (currentPage === 1 ? 'disabled' : ''), 'Previous page', 'left') +
+      currentPage +
+      ' / ' +
+      total +
+      button('data-page="1" ' + (currentPage === total ? 'disabled' : ''), 'Next page', 'right') +
+      '</div></div>'
+    : ''
+  const note = {
+    eci: 'Epoch AI · Highest reported version mean per test · GPQA Diamond and OTIS Mock AIME',
+    api: 'USD per million tokens · Extra fees excluded · — means unavailable',
+    bench: 'Open LLM Leaderboard v2 · March 2025 archive',
+    runs: 'Epoch AI · Each row is a reported version run. Different runs may share a model name.',
+    new: 'Model releases and API listing dates · Charts cover the latest 100 results',
+  }[k]
+  $('#results').innerHTML = body
+    ? '<div class="scroll" tabindex="0"><table class="' +
+      k +
+      '">' +
+      head +
+      '<tbody>' +
+      body +
+      '</tbody></table></div>' +
+      nav +
+      (note ? '<a class="note" href="/sources">' + note + '</a>' : '')
+    : '<div class="empty"><h2>' +
+      (k === 'saved' && !rows.length ? 'Your watchlist is empty' : 'No matching records') +
+      '</h2><a href="/models">Explore models →</a></div>'
+  const exp = $('[data-export]')
+  if (exp) exp.disabled = !list.length
+}
+function queryState() {
+  const p = new URLSearchParams(params)
+  for (const [k, v] of Object.entries({
+    q: search,
+    filter,
+    sort,
+    dir: asc ? 'up' : '',
+    page: currentPage === 1 ? '' : currentPage,
+    metric: archive[metric],
+  })) {
+    if (v) p.set(k, v)
+    else p.delete(k)
+  }
+  history.replaceState(null, '', location.pathname + (p.size ? '?' + p : ''))
+}
+function facts(r) {
+  if (r.key === 'eci')
+    return {
+      'ECI score': fmt(r.avg, 2),
+      'Reported interval': fmt(r.low, 2) + ' – ' + fmt(r.high, 2),
+      Access: r.tag,
+      ...Object.fromEntries(
+        suites.map((m) => [m, r.tests?.[m] == null ? '—' : fmt(r.tests[m], 2) + '%']),
+      ),
+    }
+  if (r.key === 'hub')
+    return {
+      'Downloads · 30 days': nf(r.downloads),
+      Likes: nf(r.likes),
+      License: r.license,
+      Task: r.tag,
+      Repository: r.id,
+    }
+  if (r.key === 'api')
+    return {
+      'Input / 1M': usd(r.input),
+      'Output / 1M': usd(r.output),
+      Context: nf(r.context),
+      Modality: r.tag,
+      Parameters: r.features?.join(', '),
+      'Model ID': r.id,
+    }
+  if (r.key === 'bench')
+    return {
+      'Normalized average': fmt(r.avg, 2),
+      'Parameters · B': nf(r.params),
+      ...Object.fromEntries(archive.map((n, i) => [n, fmt(r.scores[i], 2)])),
+    }
+  if (r.key === 'runs')
+    return {
+      Benchmark: r.tag,
+      Version: r.name,
+      'Mean score': fmt(r.score, 2) + '%',
+      'Run ID': r.id.split('@').pop(),
+    }
+  return { Event: r.detail, Scope: r.scope }
+}
+function factRows(r) {
+  return Object.entries(facts(r))
+    .map(
+      ([k, v]) =>
+        '<div class="fact"><span>' + h(k) + '</span><strong>' + h(v || '—') + '</strong></div>',
+    )
+    .join('')
+}
+function detail() {
+  const key = params.get('set') || 'hub',
+    id = key + ':' + params.get('id')
+  const r = byId.get(id) || book.get(id)
+  if (!r || !keys.includes(r.key))
+    return (main.innerHTML =
+      '<div class="empty">Outside the current AI catalog. <a href="/models">Explore models →</a></div>')
+  document.title = rowTitle(r) + ' · RedBrowser'
+  const link = sectionLink[r.key]
+  const siblings = data[r.key].filter((x) => x.org === r.org && x.id !== r.id).slice(0, 5)
+  const runs = r.key === 'eci' ? data.runs.filter((x) => x.model === r.id) : []
+  const charts = r.key === 'eci' || r.key === 'bench' ? radar([r]) : ''
+  main.innerHTML =
+    '<a class="back" href="' +
+    link +
+    '">' +
+    icon('left', 16) +
+    names[r.key] +
+    '</a><div class="title"><h1>' +
+    brand(r.org) +
+    h(rowTitle(r)) +
+    '</h1>' +
+    actionCell(r) +
+    '</div>' +
+    '<div class="subrow">' +
+    h(r.org) +
+    ' · ' +
+    date(r.day) +
+    (byId.has(id) ? '' : ' · Saved copy') +
+    '</div><div class="buttons">' +
+    '<a class="btn primary" href="' +
+    h(original(r)) +
+    '" rel="noopener noreferrer" target="_blank">Source ' +
+    icon('external', 15) +
+    '</a><button class="btn" data-cite="' +
+    h(id) +
+    '">' +
+    icon('copy', 15) +
+    'Copy reference</button>' +
+    (['eci', 'api', 'hub', 'bench'].includes(r.key)
+      ? '<a class="btn" href="' +
+        h(path('compare', { set: r.key, left: r.id })) +
+        '">' +
+        icon('compare') +
+        'Compare</a>'
+      : '') +
+    '</div>' +
+    '<div class="split detail"><div class="panel"><h2>Model data</h2>' +
+    factRows(r) +
+    '</div><div>' +
+    charts +
+    (siblings.length
+      ? '<div class="panel related"><h2>More from ' +
+        h(r.org) +
+        '</h2>' +
+        siblings.map((x) => nameCell(x)).join('') +
+        '</div>'
+      : '') +
+    '</div></div>' +
+    (runs.length
+      ? '<div class="panel related"><h2>Reported runs</h2>' +
+        runs
+          .map(
+            (x) =>
+              '<a class="fact" href="' +
+              target(x) +
+              '"><span>' +
+              h(x.tag) +
+              ' · ' +
+              h(x.name) +
+              '</span><strong>' +
+              fmt(x.score, 2) +
+              '%</strong></a>',
+          )
+          .join('') +
+        '</div>'
+      : '')
+}
+function costBox(picks) {
+  const amounts = picks.map((r) => estimate(r, ...volumes))
+  const max = Math.max(...amounts.filter(Number.isFinite), 0.001)
+  return picks
+    .map(
+      (r, i) =>
+        '<div class="bar"><span>' +
         h(r.name) +
-        '</span><div><b style="width:' +
-        (100 * (values[i] || 0)) / max +
+        '</span><div><b style="--color:' +
+        palette[i] +
+        ';--pct:' +
+        (100 * (amounts[i] || 0)) / max +
         '%"></b></div><strong>' +
-        money(values[i]) +
+        usd(amounts[i]) +
         '</strong></div>',
     )
     .join('')
 }
-main.addEventListener('input', (e) => {
-  if (!e.target.hasAttribute('data-amount')) return
-  const fields = [...document.querySelectorAll('[data-amount]')]
-  if (fields.some((field) => !field.validity.valid)) {
-    $('#estimates').textContent = 'Enter non-negative whole token counts.'
+let picks = []
+function compare() {
+  const k = ['hub', 'api', 'bench', 'eci'].includes(params.get('set')) ? params.get('set') : 'eci'
+  let ids = [params.get('left'), params.get('right')]
+  try {
+    if (params.has('ids')) ids = JSON.parse(params.get('ids'))
+  } catch {}
+  if (!Array.isArray(ids)) ids = []
+  ids = ids.filter((id) => typeof id === 'string')
+  picks = [...new Set(ids.map((id) => byId.get(k + ':' + id)).filter(Boolean))].slice(0, 3)
+  for (const r of data[k]) {
+    if (picks.length >= 2) break
+    if (
+      !picks.includes(r) &&
+      (k !== 'eci' || (picks[0]?.org !== r.org && radarSuites.every((m) => r.tests[m] != null)))
+    )
+      picks.push(r)
+  }
+  for (const r of data[k]) {
+    if (picks.length >= 2) break
+    if (!picks.includes(r)) picks.push(r)
+  }
+  const choicesList = data[k].map((r) => [r.id, r.name + ' · ' + r.org])
+  const selectors = picks
+    .map(
+      (r, i) =>
+        '<label>' +
+        dot(i) +
+        select(
+          'pick' + i,
+          'Model ' + (i + 1),
+          choicesList.filter(([id]) => !picks.some((x, j) => j !== i && id === x.id)),
+          r.id,
+        ) +
+        '</label>',
+    )
+    .join('')
+  let charts = ''
+  if (k === 'eci' || k === 'bench') charts = radar(picks)
+  if (k === 'api')
+    charts =
+      '<div class="panel"><h2>Token cost</h2><div class="buttons">' +
+      ['Input tokens', 'Output tokens']
+        .map(
+          (label, i) =>
+            '<label>' +
+            label +
+            '<input required type="number" data-volume="' +
+            i +
+            '" min="0" max="100000000000" step="1" value="' +
+            volumes[i] +
+            '"></label>',
+        )
+        .join('') +
+      '</div><div id="estimates" class="bars">' +
+      costBox(picks) +
+      '</div><small>USD · Text tokens only. Additional fees excluded.</small></div>'
+  if (k === 'hub')
+    charts =
+      '<div class="split">' +
+      bars(
+        'Downloads · 30 days',
+        picks.map((r) => [r.name, r.downloads, r]),
+      ) +
+      bars(
+        'Likes',
+        picks.map((r) => [r.name, r.likes, r]),
+      ) +
+      '</div>'
+  main.innerHTML =
+    title(
+      'Compare models',
+      tabs(
+        ['eci', 'hub', 'api', 'bench'].map((x) => [x, names[x], compareUrl(x)]),
+        k,
+      ),
+    ) +
+    '<div class="pickers">' +
+    selectors +
+    button(
+      'data-third',
+      picks.length === 2 ? 'Add third model' : 'Remove third model',
+      picks.length === 2 ? 'plus' : 'close',
+      'btn',
+    ) +
+    '</div>' +
+    charts +
+    '<div class="comparisons" style="--n:' +
+    picks.length +
+    '">' +
+    picks
+      .map(
+        (r, i) =>
+          '<div class="panel"><div class="row">' +
+          nameCell(r, r.org) +
+          save(r) +
+          '</div>' +
+          factRows(r) +
+          '</div>',
+      )
+      .join('') +
+    '</div>'
+}
+function changePicks() {
+  go(path('compare', { set: picks[0].key, ids: JSON.stringify(picks.map((r) => r.id)) }), true)
+}
+function publishers() {
+  const k = ['eci', 'hub', 'api', 'bench'].includes(params.get('set')) ? params.get('set') : 'eci'
+  main.innerHTML =
+    title(
+      'Publishers',
+      tabs(
+        ['eci', 'hub', 'api', 'bench'].map((x) => [x, names[x], '/publishers?set=' + x]),
+        k,
+      ),
+    ) +
+    '<div class="panel"><label class="find">' +
+    icon('search') +
+    '<input id="publisher" placeholder="Find a publisher" aria-label="Find a publisher"></label><div id="orgs"></div></div>'
+  const stats = distribution(data[k], 'org')
+  const paintOrgs = () => {
+    $('#orgs').innerHTML =
+      stats
+        .filter(([n]) => n.toLowerCase().includes($('#publisher').value.toLowerCase()))
+        .map(
+          ([n, v]) =>
+            '<a href="' +
+            h(path('ai', { set: k, org: n })) +
+            '" class="fact"><span>' +
+            brand(n) +
+            h(n) +
+            '</span><strong>' +
+            v +
+            ' ' +
+            icon('right', 14) +
+            '</strong></a>',
+        )
+        .join('') || '<p>No publishers found.</p>'
+  }
+  $('#publisher').oninput = paintOrgs
+  paintOrgs()
+}
+function personal() {
+  const base = ['eci', 'api', 'hub', 'bench']
+  const pool = []
+  const groups = base.map((key) => data[key].slice(0, 500))
+  for (let i = 0; i < 500; i++) for (const g of groups) if (g[i]) pool.push(g[i])
+  const list = recommend(pool, votes).slice(0, 12)
+  main.innerHTML =
+    title('For you', votes.length ? '<button class="btn" data-clear>Reset feedback</button>' : '') +
+    '<div class="subrow">Rate models to tune your suggestions on this device. Public rankings stay the same.</div>' +
+    (votes.length
+      ? '<div class="feedback">' +
+        pill(votes.filter((v) => v.value === 1).length + ' useful', 'open') +
+        pill(votes.filter((v) => v.value === -1).length + ' less relevant') +
+        '<button class="view" data-undo>Undo last</button></div>'
+      : '') +
+    '<div class="cards">' +
+    list
+      .map(
+        ({ r, reason }) =>
+          '<article class="panel pick"><div class="row">' +
+          nameCell(r, names[r.key]) +
+          save(r) +
+          '</div><p>' +
+          h(reason ? 'Based on ' + reason : r.tag) +
+          '</p><div class="voting"><button class="btn" data-vote="' +
+          h(ref(r)) +
+          '" data-value="1">' +
+          icon('check', 15) +
+          'Useful</button><button class="btn" data-vote="' +
+          h(ref(r)) +
+          '" data-value="-1">' +
+          icon('close', 15) +
+          'Less like this</button></div></article>',
+      )
+      .join('') +
+    '</div>'
+}
+function sources() {
+  const feeds = [
+    [
+      'hub',
+      'Hugging Face',
+      'https://huggingface.co/docs/hub/models-download-stats',
+      'Most downloaded public repositories. Rolling 30-day downloads can include repeated requests.',
+    ],
+    [
+      'api',
+      'OpenRouter',
+      'https://openrouter.ai/api/v1/models',
+      'Catalog prices in USD per million text tokens. Other fees and variable rates can apply.',
+    ],
+    [
+      'eci',
+      'Epoch Capabilities Index',
+      'https://epoch.ai/eci',
+      'General capability estimates. Model pages include reported intervals. Lines connect successive records by release date.',
+    ],
+    [
+      'runs',
+      'Epoch AI · Capabilities & benchmarking',
+      'https://epoch.ai/benchmarks',
+      'Ten evaluation suites. Run means are scaled to percent. ECI model profiles use the highest observed mean per matching model group.',
+    ],
+    [
+      'bench',
+      'Open LLM Leaderboard v2',
+      'https://huggingface.co/datasets/open-llm-leaderboard/contents',
+      'Fixed March 2025 archive. Six normalized scores, separate from Epoch AI.',
+    ],
+    [
+      'history',
+      'Selected milestones',
+      '/timeline',
+      'Curated AI history. Each record includes a source.',
+    ],
+  ]
+  main.innerHTML =
+    title('Data sources', '<button class="btn" data-sync>' + icon('refresh') + 'Check now</button>') +
+    '<div class="subrow">Snapshot · ' +
+    h(pack.at.replace('T', ' ').slice(0, 16)) +
+    ' UTC · ' +
+    h(sourceState) +
+    ' ' +
+    h(lastChecked) +
+    '</div>' +
+    '<div class="panel"><h2>Daily refresh</h2><p>Scheduled daily at 03:23 UTC. The overview mini charts group current records by month, including the partial current month. A failed validation keeps the previous snapshot. Counts are source records and may overlap.</p>' +
+    feeds
+      .map(
+        ([key, name, url, desc]) =>
+          '<div class="fact source"><div><a href="' +
+          url +
+          '" ' +
+          (url.startsWith('http') ? 'target="_blank" rel="noreferrer"' : '') +
+          '>' +
+          name +
+          ' ' +
+          icon('external', 14) +
+          '</a><p>' +
+          desc +
+          '</p></div><a href="' +
+          sectionLink[key] +
+          '">' +
+          nf(data[key].length) +
+          ' →</a></div>',
+      )
+      .join('') +
+    '<p>Epoch AI, “Capabilities &amp; benchmarking” · <a href="https://epoch.ai/benchmarks">epoch.ai</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Selected, grouped and reformatted by RedBrowser.</p><p><a href="/icons-license.txt">Lobe Icons</a> · <a href="/Inter-OFL.txt">Inter</a></p></div>' +
+    '<div class="panel changelog"><h2>Recent snapshots</h2>' +
+    pack.days
+      .slice(-7)
+      .reverse()
+      .map(
+        (d) =>
+          '<div class="fact"><span>' +
+          date(d.date) +
+          '</span><strong>' +
+          d.hub +
+          ' repositories · ' +
+          d.api +
+          ' API listings · ' +
+          d.eci +
+          ' ECI models · ' +
+          d.runs +
+          ' runs</strong></div>',
+      )
+      .join('') +
+    Object.entries(pack.changes || {})
+      .map(
+        ([key, v]) =>
+          '<p>' +
+          h(names[key]) +
+          ' · ' +
+          v.added +
+          ' new entries</p>' +
+          v.sample
+            .map((id) => byId.get(key + ':' + id))
+            .filter(Boolean)
+            .map((r) => nameCell(r, r.org))
+            .join(''),
+      )
+      .join('') +
+    '</div>'
+}
+function find() {
+  showDialog(
+    '<h2>Search all AI data</h2><form id="lookup"><label class="find">' +
+      icon('search') +
+      '<input id="term" autocomplete="off" placeholder="Model, publisher, benchmark…" maxlength="140" aria-label="Search models"></label></form><div id="hits"></div>',
+  )
+  const input = $('#term')
+  const suggest = () => {
+    const q = input.value.trim()
+    const matches = q ? lookup(all, q) : data.eci
+    $('#hits').innerHTML =
+      '<small>' +
+      (q ? nf(matches.length) + ' matches' : 'Top ECI models') +
+      '</small>' +
+      matches
+        .slice(0, 7)
+        .map((r) => nameCell(r, names[r.key] + ' · ' + r.org))
+        .join('') +
+      '<a class="view" href="' +
+      h(path('search', { q })) +
+      '">All results ' +
+      icon('arrow', 16) +
+      '</a>'
+  }
+  input.oninput = suggest
+  $('#lookup').onsubmit = (e) => {
+    e.preventDefault()
+    go(path('search', { q: input.value.trim() }))
+  }
+  suggest()
+  input.focus()
+}
+const messages = {
+  frontier: [
+    'Capability frontier',
+    'Successive all-time best Epoch Capabilities Index scores by model release date. Select a lab to hide or restore it. Lines connect observations. The first point can carry in an earlier record.',
+  ],
+  radar: [
+    'Benchmark radar',
+    'The overview compares leading models from two labs with scores on all six tests. Each axis runs from 0 to 100. GPQA Diamond, OTIS Mock AIME, SimpleQA Verified, Chess puzzles, Mystery Game and FrontierMath 4 v2 use the best reported version mean. A missing value leaves a gap. Open LLM v2 uses separate normalized scores.',
+  ],
+}
+function download() {
+  const results = filtered().map((r) => ({ ...r, source: original(r) }))
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(
+    new Blob([JSON.stringify({ asOf: pack.at, records: results }, null, 2)], {
+      type: 'application/json',
+    }),
+  )
+  a.download = 'redbrowser-' + listKey + '.json'
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000)
+}
+function repick() {
+  const name = $('#group')
+  filter = name?.value || ''
+  search = $('#q')?.value || ''
+  currentPage = 1
+  queryState()
+  paint()
+}
+main.oninput = (e) => {
+  if (e.target.id === 'q') repick()
+  if (e.target.hasAttribute('data-volume')) {
+    const fields = [...main.querySelectorAll('[data-volume]')]
+    if (fields.some((f) => !f.validity.valid)) {
+      $('#estimates').textContent = 'Use non-negative whole token counts.'
+      return
+    }
+    volumes = fields.map((f) => f.valueAsNumber)
+    $('#estimates').innerHTML = costBox(picks)
+  }
+}
+main.onchange = (e) => {
+  const t = e.target
+  if (t.id.startsWith('pick')) {
+    picks[Number(t.id.slice(4))] = byId.get(picks[0].key + ':' + t.value)
+    changePicks()
+  }
+  if (t.id === 'metric') {
+    metric = archive.indexOf(t.value)
+    sort = metric === -1 ? 'avg' : 'test' + metric
+    asc = false
+    repick()
+  }
+  if (t.id === 'group') repick()
+}
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('a')
+  if (a) {
+    const u = new URL(a.getAttribute('href'), location.href)
+    if (
+      u.origin === location.origin &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.shiftKey &&
+      !a.target &&
+      !u.hash &&
+      !u.pathname.includes('.')
+    ) {
+      e.preventDefault()
+      go(u.pathname + u.search)
+    }
     return
   }
-  volumes = fields.map((input) => input.valueAsNumber)
-  $('#estimates').innerHTML = costs(picks.map((id) => records().find((r) => r.id === id)))
+  const b = e.target.closest('button')
+  if (!b) {
+    if (e.target === modal) modal.close()
+    return
+  }
+  const d = b.dataset
+  if ('menu' in d || b.id === 'veil') menu('menu' in d)
+  if ('collapse' in d) {
+    write('rb.mini', document.body.classList.toggle('mini'))
+  }
+  if ('theme' in d) {
+    write('rb.light', document.body.classList.toggle('light'))
+    shell()
+  }
+  if ('find' in d) find()
+  if ('sync' in d) sync(true)
+  if ('close' in d) modal.close()
+  if ('help' in d) {
+    const [t, desc] = messages[d.help]
+    showDialog(
+      '<h2>' + t + '</h2><p>' + desc + '</p><a class="view" href="/sources">View methodology →</a>',
+    )
+  }
+  if (d.save) toggle(d.save)
+  if (d.cite) {
+    const r = byId.get(d.cite) || book.get(d.cite)
+    const text = citation(r, original(r))
+    if (navigator.clipboard)
+      navigator.clipboard
+        .writeText(text)
+        .then(() => toast('Reference copied'))
+        .catch(() => showDialog('<p>' + h(text) + '</p>'))
+    else showDialog('<p>' + h(text) + '</p>')
+  }
+  if ('weight' in d) {
+    filter = d.weight
+    queryState()
+    document
+      .querySelectorAll('[data-weight]')
+      .forEach((node) => node.setAttribute('aria-pressed', node === b))
+    paint()
+  }
+  if ('range' in d || 'lab' in d) {
+    if (d.range) years = Number(d.range)
+    else {
+      const lab = labs[Number(d.lab)]
+      if (hidden.includes(lab)) hidden = hidden.filter((n) => n !== lab)
+      else if (hidden.length < 3) hidden.push(lab)
+    }
+    $('#front').innerHTML = frontier(data.eci, pack.at, years, hidden, compactChart.matches)
+  }
+  if ('third' in d) {
+    if (picks.length === 3) picks.pop()
+    else picks.push(data[picks[0].key].find((x) => !picks.includes(x)))
+    changePicks()
+  }
+  if ('vote' in d || 'undo' in d || 'clear' in d) {
+    if (d.vote) votes = feedback(votes, byId.get(d.vote), Number(d.value))
+    if ('undo' in d) votes = votes.slice(1)
+    if ('clear' in d && confirm('Clear all recommendation feedback on this device?')) votes = []
+    write('rb.preference.1', votes)
+    personal()
+  }
+  if ('reset' in d) {
+    go(path(section, ['bench', 'runs'].includes(listKey) ? { set: listKey } : {}), true)
+  }
+  if ('export' in d) download()
+  if ('page' in d) {
+    currentPage += Number(d.page)
+    paint()
+    queryState()
+    $('.listing').scrollIntoView({ block: 'start' })
+  }
+  if (d.sort) {
+    asc =
+      sort === d.sort
+        ? !asc
+        : ['name', 'model', 'org', 'input', 'output', 'tag', 'license', 'key'].includes(d.sort)
+    sort = d.sort
+    currentPage = 1
+    paint()
+    queryState()
+  }
 })
-main.addEventListener('pointerover', (e) => {
-  const dot = e.target.closest('[data-value]')
-  if (dot) dot.closest('.scatter').querySelector('.readout').textContent = dot.dataset.value
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && document.body.classList.contains('drawer')) {
+    menu(false)
+    $('[data-menu]').focus()
+  }
+  if (
+    pack &&
+    !modal.open &&
+    ((e.key === '/' && !e.target.matches('input,textarea,select')) ||
+      ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k'))
+  ) {
+    e.preventDefault()
+    find()
+  }
+})
+const tip = document.createElement('div')
+tip.className = 'tooltip'
+tip.hidden = true
+document.body.append(tip)
+document.addEventListener('pointermove', (e) => {
+  const el = e.target.closest('[data-tip]')
+  tip.hidden = !el
+  if (!el) return
+  tip.textContent = el.dataset.tip
+  tip.style.left = Math.max(4, Math.min(e.clientX + 10, innerWidth - tip.offsetWidth - 10)) + 'px'
+  tip.style.top = Math.max(4, e.clientY - tip.offsetHeight - 12) + 'px'
+})
+document.addEventListener('scroll', () => (tip.hidden = true), true)
+document.addEventListener('pointerdown', () => (tip.hidden = true))
+addEventListener('popstate', () => {
+  modal.close()
+  menu(false)
+  render()
+})
+async function boot() {
+  const [local, b, hist] = await Promise.all([
+    json('/pack.json').catch(() => json('/api/catalog?source=all')),
+    json('/bench.json'),
+    json('/history.json'),
+  ])
+  bench = b
+  historyRows = hist
+  build(local)
+  shell()
+  render()
+  sync()
+  setInterval(() => {
+    if (!document.hidden) sync()
+  }, 3600000)
+}
+boot().catch((err) => {
+  console.error(err)
+  main.innerHTML =
+    '<div class="empty">Could not open this snapshot. <button class="view" id="retry">Retry</button></div>'
+  $('#retry').onclick = () => location.reload()
 })

@@ -1,23 +1,31 @@
-name: Refresh public research catalogs
+name: Validate and publish public AI data
 on:
   schedule:
     - cron: '23 3 * * *'
   workflow_dispatch:
 permissions:
   contents: write
-concurrency: catalog-refresh
+concurrency:
+  group: public-ai-data
+  cancel-in-progress: false
 jobs:
   update:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-      - run: node --test && node refresh.js
-      - name: Store validated snapshots
+      - name: Verify previous snapshot
+        run: node --test
+      - name: Stage public AI data
+        run: node refresh.js
+      - name: Test refreshed index
+        run: node --test
+      - name: Publish only the validated data file
         run: |
+          git add -- public/pack.json
+          test "$(git diff --cached --name-only)" = "public/pack.json"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add public/hub.json public/api.json public/health.json public/robotics.json
-          git diff --cached --quiet && exit 0
-          git commit -m 'Refresh model catalog snapshots'
+          git commit -m 'Refresh validated AI observations [skip ci]' -- public/pack.json
           git push origin HEAD:main
