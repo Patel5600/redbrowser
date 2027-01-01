@@ -151,3 +151,10 @@ test('AI routes support direct links to dashboards and legacy model details', ()
     '/timeline',
   ])
 })
+
+test('Vercel resolves every direct view to the static shell without stripping its extension', () => {
+  const config = json('vercel.json')
+  assert.notEqual(config.cleanUrls, true)
+  assert.ok(config.rewrites.every(({ destination }) => destination === '/index.html'))
+  assert.match(readFileSync(config.outputDirectory + '/index.html', 'utf8'), /src="\/app.js"/)
+})
